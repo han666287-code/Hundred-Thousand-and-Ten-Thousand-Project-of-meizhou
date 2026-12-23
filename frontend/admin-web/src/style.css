@@ -1,0 +1,12 @@
+html,
+body,
+#app {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #f5f7fa;
+  color: #303133;
+  font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+}
