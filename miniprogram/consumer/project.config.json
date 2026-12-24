@@ -9,7 +9,9 @@
     "minified": true,
     "postcss": true,
     "typescript": true,
-    "urlCheck": false
+    "urlCheck": false,
+    "useCompilerPlugins": ["typescript"]
   }
 }
+
 

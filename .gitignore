@@ -30,4 +30,6 @@ venv/
 miniprogram/consumer/.wxcloud/
 miniprogram/consumer/miniprogram_npm/
 project.private.config.json
+# WeChat TypeScript pages; ignore generated JS boilerplate
+miniprogram/consumer/miniprogram/**/*.js
 
