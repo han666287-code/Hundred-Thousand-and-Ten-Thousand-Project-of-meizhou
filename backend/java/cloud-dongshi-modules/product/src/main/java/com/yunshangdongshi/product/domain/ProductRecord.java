@@ -1,6 +1,8 @@
 package com.yunshangdongshi.product.domain;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 public class ProductRecord {
     private Long id;
@@ -18,6 +20,7 @@ public class ProductRecord {
     private Integer purchaseLimit;
     private String status;
     private Long createdBy;
+    private List<Long> tagIds = new ArrayList<>();
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -29,10 +32,13 @@ public class ProductRecord {
     public void setCategoryId(Long categoryId) { this.categoryId = categoryId; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
+    public String getSubtitle() { return subtitle; }
     public void setSubtitle(String subtitle) { this.subtitle = subtitle; }
+    public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public String getOrigin() { return origin; }
     public void setOrigin(String origin) { this.origin = origin; }
+    public String getPackageDescription() { return packageDescription; }
     public void setPackageDescription(String packageDescription) { this.packageDescription = packageDescription; }
     public BigDecimal getSalePrice() { return salePrice; }
     public void setSalePrice(BigDecimal salePrice) { this.salePrice = salePrice; }
@@ -40,8 +46,14 @@ public class ProductRecord {
     public void setUnit(String unit) { this.unit = unit; }
     public int getStockQuantity() { return stockQuantity; }
     public void setStockQuantity(int stockQuantity) { this.stockQuantity = stockQuantity; }
+    public Integer getPurchaseLimit() { return purchaseLimit; }
     public void setPurchaseLimit(Integer purchaseLimit) { this.purchaseLimit = purchaseLimit; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public Long getCreatedBy() { return createdBy; }
     public void setCreatedBy(Long createdBy) { this.createdBy = createdBy; }
+    public List<Long> getTagIds() { return tagIds; }
+    public void setTagIds(List<Long> tagIds) { this.tagIds = tagIds == null ? new ArrayList<>() : tagIds; }
 }
+
+

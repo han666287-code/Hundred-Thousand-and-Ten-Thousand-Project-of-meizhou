@@ -45,6 +45,7 @@ public class ProductController {
         product.setUnit(request.unit());
         product.setStockQuantity(request.stockQuantity());
         product.setPurchaseLimit(request.purchaseLimit());
+        product.setTagIds(request.tagIds());
         return ApiResponse.success(
                 service.create(Long.parseLong(authentication.getName()), product),
                 RequestContext.currentRequestId()
@@ -74,7 +75,9 @@ public class ProductController {
             @NotNull @DecimalMin("0.01") BigDecimal salePrice,
             @NotBlank String unit,
             @NotNull Integer stockQuantity,
-            Integer purchaseLimit
+            Integer purchaseLimit,
+            java.util.List<Long> tagIds
     ) {
     }
 }
+

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.8.0
+  version: 0.9.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -63,6 +63,190 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProductResponse"
+
+  /products/dictionaries/categories:
+    get:
+      operationId: listProductCategories
+      summary: 查询商品分类字典
+      responses:
+        "200":
+          description: 分类列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductCategoryListResponse"
+    post:
+      operationId: createProductCategory
+      summary: 平台新增商品分类（需 product:dictionary:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductCategoryRequest"
+      responses:
+        "200":
+          description: 分类创建结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductCategoryResponse"
+
+  /products/dictionaries/categories/{id}:
+    put:
+      operationId: updateProductCategory
+      summary: 平台更新商品分类（需 product:dictionary:manage）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductCategoryRequest"
+      responses:
+        "200":
+          description: 分类更新结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductCategoryResponse"
+
+  /products/dictionaries/tags:
+    get:
+      operationId: listProductTags
+      summary: 查询商品标签字典
+      responses:
+        "200":
+          description: 标签列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductTagListResponse"
+    post:
+      operationId: createProductTag
+      summary: 平台新增商品标签（需 product:dictionary:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductTagRequest"
+      responses:
+        "200":
+          description: 标签创建结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductTagResponse"
+
+  /products/dictionaries/tags/{id}:
+    put:
+      operationId: updateProductTag
+      summary: 平台更新商品标签（需 product:dictionary:manage）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductTagRequest"
+      responses:
+        "200":
+          description: 标签更新结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductTagResponse"
+
+  /products/dictionaries/sensitive-words:
+    get:
+      operationId: listSensitiveWords
+      summary: 查询敏感词规则（需 product:dictionary:manage）
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 敏感词规则列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SensitiveWordRuleListResponse"
+    post:
+      operationId: createSensitiveWord
+      summary: 新增敏感词规则（需 product:dictionary:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SensitiveWordRequest"
+      responses:
+        "200":
+          description: 敏感词规则创建结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SensitiveWordRuleResponse"
+
+  /products/dictionaries/sensitive-words/{id}:
+    put:
+      operationId: updateSensitiveWord
+      summary: 更新敏感词规则并递增版本（需 product:dictionary:manage）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SensitiveWordRequest"
+      responses:
+        "200":
+          description: 敏感词规则更新结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SensitiveWordRuleResponse"
+
+  /products/dictionaries/sensitive-words/{id}/history:
+    get:
+      operationId: listSensitiveWordHistory
+      summary: 查询敏感词规则版本历史（需 product:dictionary:manage）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 敏感词规则版本历史
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SensitiveWordHistoryListResponse"
 
   /products/{productId}/publish:
     post:
@@ -889,6 +1073,11 @@ components:
           type: integer
         status:
           type: string
+        tagIds:
+          type: array
+          items:
+            type: integer
+            format: int64
     ProductCreateRequest:
       type: object
       required:
@@ -925,6 +1114,11 @@ components:
           type: integer
         purchaseLimit:
           type: [integer, "null"]
+        tagIds:
+          type: array
+          items:
+            type: integer
+            format: int64
     ProductResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"
@@ -1467,6 +1661,178 @@ components:
           enum: [APPROVE, REJECT]
         reason:
           type: [string, "null"]
+    ProductCategory:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        parentId:
+          type: [integer, "null"]
+          format: int64
+        categoryCode:
+          type: string
+        categoryName:
+          type: string
+        sortOrder:
+          type: integer
+        status:
+          type: string
+    ProductCategoryRequest:
+      type: object
+      properties:
+        categoryCode:
+          type: string
+        categoryName:
+          type: string
+        sortOrder:
+          type: integer
+        parentId:
+          type: [integer, "null"]
+          format: int64
+        status:
+          type: [string, "null"]
+    ProductCategoryResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ProductCategory"
+    ProductCategoryListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/ProductCategory"
+    ProductTag:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tagCode:
+          type: string
+        tagName:
+          type: string
+        sortOrder:
+          type: integer
+        status:
+          type: string
+    ProductTagRequest:
+      type: object
+      properties:
+        tagCode:
+          type: string
+        tagName:
+          type: string
+        sortOrder:
+          type: integer
+        status:
+          type: [string, "null"]
+    ProductTagResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ProductTag"
+    ProductTagListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/ProductTag"
+    SensitiveWordRule:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        word:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKED, SUSPICIOUS]
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+        version:
+          type: integer
+        updatedBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SensitiveWordRequest:
+      type: object
+      required: [word, severity]
+      properties:
+        word:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKED, SUSPICIOUS]
+        status:
+          type: [string, "null"]
+    SensitiveWordRuleResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SensitiveWordRule"
+    SensitiveWordRuleListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/SensitiveWordRule"
+    SensitiveWordHistory:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        ruleId:
+          type: integer
+          format: int64
+        word:
+          type: string
+        severity:
+          type: string
+        status:
+          type: string
+        version:
+          type: integer
+        changedBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+    SensitiveWordHistoryListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/SensitiveWordHistory"
     PackageCreateRequest:
       type: object
       required: [orderNo, carrierCode, trackingNo]

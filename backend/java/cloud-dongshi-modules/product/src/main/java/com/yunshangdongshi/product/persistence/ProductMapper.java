@@ -45,6 +45,12 @@ public interface ProductMapper {
     @Update("UPDATE product SET status = #{status}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}")
     int updateStatus(@Param("id") long id, @Param("status") String status);
 
+    @Insert("INSERT INTO product_tag_relation(product_id, tag_id) VALUES (#{productId}, #{tagId})")
+    int insertTagRelation(@Param("productId") long productId, @Param("tagId") long tagId);
+
+    @Select("SELECT tag_id FROM product_tag_relation WHERE product_id = #{productId} ORDER BY tag_id")
+    List<Long> selectTagIds(@Param("productId") long productId);
     @Insert("INSERT IGNORE INTO product_favorite(user_id, product_id) VALUES (#{userId}, #{productId})")
     int favorite(@Param("userId") long userId, @Param("productId") long productId);
 }
+

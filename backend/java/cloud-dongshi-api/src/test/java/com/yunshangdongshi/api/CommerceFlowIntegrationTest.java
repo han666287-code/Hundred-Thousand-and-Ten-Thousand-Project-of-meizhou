@@ -14,10 +14,15 @@ import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentGateway;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
 import com.yunshangdongshi.payment.application.PaymentService;
+import com.yunshangdongshi.product.application.ProductDictionaryService;
 import com.yunshangdongshi.product.application.ProductService;
+import com.yunshangdongshi.product.domain.ProductCategoryRecord;
 import com.yunshangdongshi.product.domain.ProductRecord;
+import com.yunshangdongshi.product.domain.ProductTagRecord;
 import com.yunshangdongshi.review.application.ReviewService;
 import com.yunshangdongshi.review.domain.ProductReviewRecord;
+import com.yunshangdongshi.system.application.SensitiveWordService;
+import com.yunshangdongshi.system.domain.SensitiveWordRuleRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +60,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CommerceFlowIntegrationTest {
     @Autowired
     private ProductService productService;
+
+    @Autowired
+    private ProductDictionaryService productDictionaryService;
+
+    @Autowired
+    private SensitiveWordService sensitiveWordService;
 
     @Autowired
     private InventoryService inventoryService;
@@ -685,6 +696,67 @@ class CommerceFlowIntegrationTest {
                 () -> paymentConfigurationService.status(buyerId));
         assertEquals(ErrorCode.FORBIDDEN, denied.errorCode());
     }
+    @Test
+    void productDictionaryManagesCategoriesTagsAndSensitiveWords() {
+        ProductCategoryRecord category = productDictionaryService.createCategory(
+                adminId, "FRUIT", "水果", 2, null
+        );
+        assertEquals("ACTIVE", category.getStatus());
+        BusinessException duplicateCategory = assertThrows(BusinessException.class,
+                () -> productDictionaryService.createCategory(adminId, "FRUIT", "重复分类", 3, null));
+        assertEquals(ErrorCode.CONFLICT, duplicateCategory.errorCode());
+
+        long villageManager = insertUser("USR-DICT-VILLAGE");
+        grantVillage(villageManager, villageOne, "product:manage");
+        BusinessException dictionaryDenied = assertThrows(BusinessException.class,
+                () -> productDictionaryService.createTag(villageManager, "TAG-DENIED", "越权标签", 1));
+        assertEquals(ErrorCode.FORBIDDEN, dictionaryDenied.errorCode());
+        assertTrue(productDictionaryService.listTags().isEmpty());
+
+        ProductTagRecord tag = productDictionaryService.createTag(adminId, "FRESH", "新鲜", 1);
+        ProductTagRecord disabled = productDictionaryService.updateTag(
+                adminId, tag.getId(), "新鲜", 1, "DISABLED"
+        );
+        assertEquals("DISABLED", disabled.getStatus());
+        ProductRecord invalidProduct = buildProduct(villageOne, "停用标签商品", "12.00");
+        invalidProduct.setCategoryId(category.getId());
+        invalidProduct.setTagIds(List.of(tag.getId()));
+        BusinessException disabledTag = assertThrows(BusinessException.class,
+                () -> productService.create(adminId, invalidProduct));
+        assertEquals(ErrorCode.BAD_REQUEST, disabledTag.errorCode());
+
+        productDictionaryService.updateTag(adminId, tag.getId(), "新鲜", 1, "ACTIVE");
+        ProductRecord taggedProduct = buildProduct(villageOne, "带标签水果", "12.00");
+        taggedProduct.setCategoryId(category.getId());
+        taggedProduct.setTagIds(List.of(tag.getId()));
+        ProductRecord created = productService.create(adminId, taggedProduct);
+        productService.publish(adminId, created.getId());
+        ProductRecord onSale = productService.listOnSale(villageOne).stream()
+                .filter(product -> product.getId().equals(created.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(tag.getId()), onSale.getTagIds());
+
+        SensitiveWordRuleRecord rule = sensitiveWordService.createRule(
+                adminId, "测试敏感", "SUSPICIOUS"
+        );
+        assertEquals(1, rule.getVersion());
+        assertEquals(1, sensitiveWordService.listHistory(adminId, rule.getId()).size());
+        BusinessException wordDenied = assertThrows(BusinessException.class,
+                () -> sensitiveWordService.createRule(villageManager, "越权词", "BLOCKED"));
+        assertEquals(ErrorCode.FORBIDDEN, wordDenied.errorCode());
+        SensitiveWordRuleRecord updatedRule = sensitiveWordService.updateRule(
+                adminId, rule.getId(), "测试违规", "BLOCKED", "ACTIVE"
+        );
+        assertEquals(2, updatedRule.getVersion());
+        assertEquals(2, sensitiveWordService.listHistory(adminId, rule.getId()).size());
+        assertEquals("BLOCKED", sensitiveWordService.evaluate("这是测试违规内容"));
+        assertEquals("CLEAN", sensitiveWordService.evaluate("正常商品内容"));
+        assertEquals("BLOCKED", sensitiveWordService.evaluate("包含违禁内容"));
+        BusinessException duplicateWord = assertThrows(BusinessException.class,
+                () -> sensitiveWordService.createRule(adminId, "测试违规", "SUSPICIOUS"));
+        assertEquals(ErrorCode.CONFLICT, duplicateWord.errorCode());
+    }
     private void confirmReceipt(OrderRecord order) {
         logisticsService.createPackage(adminId, order.getOrderNo(), "SF", "SF-" + order.getOrderNo());
         orderService.confirmReceipt(buyerId, order.getOrderNo());
@@ -737,11 +809,7 @@ class CommerceFlowIntegrationTest {
                 review.getId()
         ));
 
-        jdbcTemplate.update("""
-                INSERT INTO sys_config(
-                    scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
-                ) VALUES ('PLATFORM', NULL, 'review.suspicious_words', 'STRING', '差评', 1, 'ACTIVE', ?)
-                """, adminId);
+        sensitiveWordService.createRule(adminId, "差评", "SUSPICIOUS");
         BusinessException modifyBlocked = assertThrows(BusinessException.class,
                 () -> reviewService.modify(buyerId, review.getId(), 1, "差评内容", List.of()));
         assertEquals(ErrorCode.CONFLICT, modifyBlocked.errorCode());
@@ -768,11 +836,7 @@ class CommerceFlowIntegrationTest {
                 review.getId()
         ));
 
-        jdbcTemplate.update("""
-                INSERT INTO sys_config(
-                    scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
-                ) VALUES ('PLATFORM', NULL, 'review.blocked_words', 'STRING', '违禁', 1, 'ACTIVE', ?)
-                """, adminId);
+
         OrderRecord orderTwo = createPaidOrder(1, "order-review-2", "pay-review-2");
         confirmReceipt(orderTwo);
         Long itemTwo = jdbcTemplate.queryForObject(
@@ -898,6 +962,11 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM product_review_audit");
         jdbcTemplate.update("DELETE FROM product_review_image");
         jdbcTemplate.update("DELETE FROM product_review");
+        jdbcTemplate.update("DELETE FROM product_tag_relation");
+        jdbcTemplate.update("DELETE FROM product_tag");
+        jdbcTemplate.update("DELETE FROM product_category WHERE category_code <> 'AGRI'");
+        jdbcTemplate.update("DELETE FROM sensitive_word_rule_history");
+        jdbcTemplate.update("DELETE FROM sensitive_word_rule WHERE word <> '违禁'");
         jdbcTemplate.update("DELETE FROM product_favorite");
         jdbcTemplate.update("DELETE FROM product");
         jdbcTemplate.update("DELETE FROM sys_config");
@@ -1001,6 +1070,7 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
 
 
 
