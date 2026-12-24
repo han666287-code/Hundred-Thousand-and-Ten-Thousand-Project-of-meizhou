@@ -1,14 +1,79 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useSessionStore } from '../../stores/session'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      path: '/login',
+      name: 'login',
+      component: () => import('../../views/LoginView.vue'),
+      meta: { public: true },
+    },
+    {
+      path: '/platform',
+      component: () => import('../../components/layout/PlatformLayout.vue'),
+      meta: { permission: 'organization:read' },
+      children: [
+        {
+          path: '',
+          component: () => import('../../views/ManagementHomeView.vue'),
+          props: { title: '平台管理工作台' },
+        },
+      ],
+    },
+    {
+      path: '/village',
+      component: () => import('../../components/layout/VillageLayout.vue'),
+      meta: { permission: 'village:read' },
+      children: [
+        {
+          path: '',
+          component: () => import('../../views/ManagementHomeView.vue'),
+          props: { title: '村级管理工作台' },
+        },
+      ],
+    },
+    {
+      path: '/gac',
+      component: () => import('../../components/layout/AutomobileLayout.vue'),
+      meta: { permission: 'gac:access' },
+      children: [
+        {
+          path: '',
+          component: () => import('../../views/ManagementHomeView.vue'),
+          props: { title: '广汽管理工作台' },
+        },
+      ],
+    },
+    {
       path: '/',
-      name: 'bootstrap',
-      component: () => import('../../views/BootstrapView.vue'),
+      redirect: '/platform',
     },
   ],
+})
+
+router.beforeEach(async (to) => {
+  if (to.meta.public) {
+    return true
+  }
+  const session = useSessionStore()
+  if (!session.authenticated) {
+    return { name: 'login' }
+  }
+  if (!session.permissions.length) {
+    try {
+      await session.loadPermissions()
+    } catch {
+      session.clear()
+      return { name: 'login' }
+    }
+  }
+  const permission = to.meta.permission as string | undefined
+  if (permission && !session.permissions.includes(permission)) {
+    return { name: 'login' }
+  }
+  return true
 })
 
 export default router

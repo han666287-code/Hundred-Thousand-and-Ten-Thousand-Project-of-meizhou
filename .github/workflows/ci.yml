@@ -2,7 +2,6 @@ name: ci
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 jobs:
@@ -27,8 +26,16 @@ jobs:
       MYSQL_TEST_URL: jdbc:mysql://127.0.0.1:3306/cloud_dongshi?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
       MYSQL_TEST_USERNAME: cloud_dongshi
       MYSQL_TEST_PASSWORD: test_password
+      MINIO_TEST_ENDPOINT: http://127.0.0.1:9090
+      MINIO_TEST_ACCESS_KEY: test
+      MINIO_TEST_SECRET_KEY: test
     steps:
       - uses: actions/checkout@v5
+      - name: Start S3-compatible test service
+        run: |
+          docker run -d --name s3mock \
+            -p 9090:9090 \
+            adobe/s3mock:latest
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

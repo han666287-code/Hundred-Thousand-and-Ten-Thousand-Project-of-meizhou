@@ -3,11 +3,19 @@ package com.yunshangdongshi.api;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
+import org.mybatis.spring.annotation.MapperScan;
 
 @SpringBootApplication(
         scanBasePackages = "com.yunshangdongshi",
         exclude = UserDetailsServiceAutoConfiguration.class
 )
+@MapperScan({
+        "com.yunshangdongshi.identity.persistence",
+        "com.yunshangdongshi.organization.persistence",
+        "com.yunshangdongshi.village.persistence",
+        "com.yunshangdongshi.system.persistence",
+        "com.yunshangdongshi.audit.persistence"
+})
 public class CloudDongshiApplication {
     public static void main(String[] args) {
         SpringApplication.run(CloudDongshiApplication.class, args);

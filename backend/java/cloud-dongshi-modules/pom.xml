@@ -10,4 +10,11 @@
     </parent>
     <artifactId>cloud-dongshi-modules</artifactId>
     <packaging>pom</packaging>
+    <modules>
+        <module>identity</module>
+        <module>organization</module>
+        <module>village</module>
+        <module>system</module>
+        <module>audit</module>
+    </modules>
 </project>

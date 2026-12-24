@@ -23,6 +23,31 @@
             <artifactId>cloud-dongshi-infrastructure</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-identity</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-organization</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-village</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-system</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-audit</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
