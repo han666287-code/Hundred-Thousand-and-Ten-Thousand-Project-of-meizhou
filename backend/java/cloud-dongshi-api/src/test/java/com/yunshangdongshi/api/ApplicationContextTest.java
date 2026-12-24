@@ -8,7 +8,13 @@ import org.springframework.boot.test.context.SpringBootTest;
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
-        "spring.flyway.enabled=false"
+        "spring.flyway.enabled=false",
+        "app.security.jwt.secret=0123456789abcdef0123456789abcdef",
+        "app.security.jwt.issuer=test",
+        "app.security.jwt.access-token-ttl=PT15M",
+        "app.security.jwt.refresh-token-ttl=P7D",
+        "app.security.phone.encryption-key-base64=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        "app.security.phone.hmac-key=0123456789abcdef0123456789abcdef"
 })
 class ApplicationContextTest {
     @Test

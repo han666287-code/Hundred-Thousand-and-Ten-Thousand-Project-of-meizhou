@@ -28,6 +28,6 @@ class MySqlFlywayMigrationTest {
                 .migrate();
 
         assertTrue(result.success);
-        assertEquals("1", result.targetSchemaVersion);
+        assertEquals("4", result.targetSchemaVersion);
     }
 }
