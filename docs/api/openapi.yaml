@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.10.0
+  version: 0.11.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -63,6 +63,70 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProductResponse"
+
+  /products/{productId}/media:
+    get:
+      operationId: listProductMedia
+      summary: 查询商品图片
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: 商品图片列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductMediaListResponse"
+    put:
+      operationId: replaceProductMedia
+      summary: 设置商品图片（需 product:manage，文件须为本人上传的受控图片）
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductMediaRequest"
+      responses:
+        "200":
+          description: 更新后的商品图片列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductMediaListResponse"
+
+  /products/{productId}/qualifications:
+    get:
+      operationId: listApprovedProductQualifications
+      summary: 查询商品已审核通过的认证资质（游客可访问）
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: 已通过认证资质列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductQualificationListResponse"
+    post:
+      operationId: submitProductQualification
+      summary: 提交商品资质（需 product:manage，文件为本人上传的图片或 PDF）
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductQualificationRequest"
+      responses:
+        "200":
+          description: 资质提交结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductQualificationResponse"
 
   /products/dictionaries/categories:
     get:
@@ -649,6 +713,45 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProductReviewResponse"
+
+  /admin/products/{productId}/qualifications:
+    get:
+      operationId: listAdminProductQualifications
+      summary: 管理端查看商品全部资质（需 product:manage 或 product:qualification:review）
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: 商品全部资质列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductQualificationListResponse"
+
+  /admin/products/qualifications/{qualificationId}/review:
+    post:
+      operationId: reviewProductQualification
+      summary: 平台审核商品资质（需 product:qualification:review）
+      parameters:
+        - name: qualificationId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductQualificationReviewRequest"
+      responses:
+        "200":
+          description: 审核后的资质
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductQualificationResponse"
 
   /admin/aftersales:
     get:
@@ -1258,6 +1361,10 @@ components:
           items:
             type: integer
             format: int64
+        mediaFileNos:
+          type: array
+          items:
+            type: string
     ProductCreateRequest:
       type: object
       required:
@@ -2153,6 +2260,111 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/TrackingResult"
+    ProductMedia:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        productId:
+          type: integer
+          format: int64
+        fileNo:
+          type: string
+        sortOrder:
+          type: integer
+        createdBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+    ProductMediaRequest:
+      type: object
+      required: [fileNos]
+      properties:
+        fileNos:
+          type: array
+          items:
+            type: string
+    ProductMediaListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/ProductMedia"
+    ProductQualification:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        productId:
+          type: integer
+          format: int64
+        villageId:
+          type: integer
+          format: int64
+        qualificationName:
+          type: string
+        fileNo:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+        submittedBy:
+          type: integer
+          format: int64
+        reviewedBy:
+          type: [integer, "null"]
+          format: int64
+        reviewedAt:
+          type: [string, "null"]
+          format: date-time
+        rejectReason:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ProductQualificationRequest:
+      type: object
+      required: [qualificationName, fileNo]
+      properties:
+        qualificationName:
+          type: string
+        fileNo:
+          type: string
+    ProductQualificationReviewRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+        rejectReason:
+          type: [string, "null"]
+    ProductQualificationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ProductQualification"
+    ProductQualificationListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/ProductQualification"
     PackageCreateRequest:
       type: object
       required: [orderNo, carrierCode, trackingNo]

@@ -133,7 +133,7 @@ public class FileService {
         return metadata;
     }
 
-    public FileMetadataRecord requireOwnedImage(long userId, String fileNo) {
+    public FileMetadataRecord requireOwnedActiveFile(long userId, String fileNo) {
         FileMetadataRecord metadata = mapper.selectMetadata(fileNo);
         if (metadata == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
@@ -144,8 +144,13 @@ public class FileService {
         if (!"ACTIVE".equals(metadata.getStatus()) || !"CLEAN".equals(metadata.getScanStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "文件处于隔离状态");
         }
+        return metadata;
+    }
+
+    public FileMetadataRecord requireOwnedImage(long userId, String fileNo) {
+        FileMetadataRecord metadata = requireOwnedActiveFile(userId, fileNo);
         if (metadata.getMimeType() == null || !metadata.getMimeType().startsWith("image/")) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "评价附件必须为图片");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "文件必须为图片");
         }
         return metadata;
     }
@@ -202,4 +207,5 @@ public class FileService {
         }
     }
 }
+
 

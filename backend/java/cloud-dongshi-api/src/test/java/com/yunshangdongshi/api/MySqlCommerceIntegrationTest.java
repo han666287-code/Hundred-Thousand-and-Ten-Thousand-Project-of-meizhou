@@ -203,6 +203,17 @@ class MySqlCommerceIntegrationTest {
         product.setUnit("斤");
         product.setSalePrice(new BigDecimal(price));
         ProductRecord created = productService.create(adminId, product);
+        String fileNo = ("FIL-MYSQL-" + created.getProductNo()).replace("-", "");
+        if (fileNo.length() > 64) {
+            fileNo = fileNo.substring(0, 64);
+        }
+        jdbcTemplate.update("""
+                INSERT INTO file_metadata(
+                    file_no, object_key, original_name, mime_type, size_bytes, sha256,
+                    owner_user_id, village_id, business_type, sensitivity, scan_status, status
+                ) VALUES (?, ?, 'product.png', 'image/png', 128, ?, ?, ?, 'PRODUCT_MEDIA', 'INTERNAL', 'CLEAN', 'ACTIVE')
+                """, fileNo, "p2/media/" + fileNo + ".png", "a".repeat(64), adminId, villageId);
+        productService.replaceMedia(adminId, created.getId(), List.of(fileNo));
         productService.publish(adminId, created.getId());
         return created.getId();
     }
@@ -238,6 +249,9 @@ class MySqlCommerceIntegrationTest {
         jdbcTemplate.update("DELETE FROM product_review");
         jdbcTemplate.update("DELETE FROM product_tag_relation");
         jdbcTemplate.update("DELETE FROM product_tag");
+        jdbcTemplate.update("DELETE FROM product_qualification");
+        jdbcTemplate.update("DELETE FROM product_media");
+        jdbcTemplate.update("DELETE FROM file_metadata");
         jdbcTemplate.update("DELETE FROM product_favorite");
         jdbcTemplate.update("DELETE FROM product");
         jdbcTemplate.update("DELETE FROM sys_config");
@@ -317,6 +331,7 @@ class MySqlCommerceIntegrationTest {
                 () -> "expected " + expected + " but was " + actual);
     }
 }
+
 
 
 

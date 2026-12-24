@@ -21,6 +21,7 @@ public class ProductRecord {
     private String status;
     private Long createdBy;
     private List<Long> tagIds = new ArrayList<>();
+    private List<String> mediaFileNos = new ArrayList<>();
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -54,6 +55,9 @@ public class ProductRecord {
     public void setCreatedBy(Long createdBy) { this.createdBy = createdBy; }
     public List<Long> getTagIds() { return tagIds; }
     public void setTagIds(List<Long> tagIds) { this.tagIds = tagIds == null ? new ArrayList<>() : tagIds; }
+    public List<String> getMediaFileNos() { return mediaFileNos; }
+    public void setMediaFileNos(List<String> mediaFileNos) { this.mediaFileNos = mediaFileNos == null ? new ArrayList<>() : mediaFileNos; }
 }
+
 
 

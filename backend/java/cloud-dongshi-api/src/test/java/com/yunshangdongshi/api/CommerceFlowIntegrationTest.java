@@ -793,6 +793,7 @@ class CommerceFlowIntegrationTest {
         taggedProduct.setCategoryId(category.getId());
         taggedProduct.setTagIds(List.of(tag.getId()));
         ProductRecord created = productService.create(adminId, taggedProduct);
+        attachProductMedia(adminId, villageOne, created.getId(), created.getProductNo());
         productService.publish(adminId, created.getId());
         ProductRecord onSale = productService.listOnSale(villageOne).stream()
                 .filter(product -> product.getId().equals(created.getId()))
@@ -819,6 +820,77 @@ class CommerceFlowIntegrationTest {
         BusinessException duplicateWord = assertThrows(BusinessException.class,
                 () -> sensitiveWordService.createRule(adminId, "测试违规", "SUSPICIOUS"));
         assertEquals(ErrorCode.CONFLICT, duplicateWord.errorCode());
+    }
+    @Test
+    void productMediaAndQualificationReviewWork() {
+        long villageManager = insertUser("USR-PRODUCT-ASSET");
+        grantVillage(villageManager, villageOne, "product:manage");
+        ProductRecord product = productService.create(
+                villageManager, buildProduct(villageOne, "媒体资质商品", "12.00")
+        );
+        BusinessException noMedia = assertThrows(BusinessException.class,
+                () -> productService.publish(villageManager, product.getId()));
+        assertEquals(ErrorCode.BAD_REQUEST, noMedia.errorCode());
+        assertEquals("商品至少需要一张图片才能发布", noMedia.getMessage());
+
+        String imageFile = insertFileMetadata(villageManager, villageOne, "ASSET-IMG-" + product.getId(), "image/png");
+        productService.replaceMedia(villageManager, product.getId(), List.of(imageFile));
+        assertEquals(1, productService.listMedia(product.getId()).size());
+        productService.publish(villageManager, product.getId());
+        ProductRecord onSale = productService.listOnSale(villageOne).stream()
+                .filter(item -> item.getId().equals(product.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(imageFile), onSale.getMediaFileNos());
+
+        String adminFile = insertFileMetadata(adminId, villageOne, "ASSET-ADMIN-" + product.getId(), "image/png");
+        BusinessException mediaOwnership = assertThrows(BusinessException.class,
+                () -> productService.replaceMedia(villageManager, product.getId(), List.of(adminFile)));
+        assertEquals(ErrorCode.FORBIDDEN, mediaOwnership.errorCode());
+
+        String pdfFile = insertFileMetadata(villageManager, villageOne, "ASSET-PDF-" + product.getId(), "application/pdf");
+        var qualification = productService.submitQualification(
+                villageManager, product.getId(), "质量检测报告", pdfFile
+        );
+        assertEquals("PENDING", qualification.getStatus());
+        assertEquals(0, productService.listApprovedQualifications(product.getId()).size());
+        assertEquals(1, productService.listQualificationsForAdmin(villageManager, product.getId()).size());
+
+        BusinessException reviewDenied = assertThrows(BusinessException.class,
+                () -> productService.reviewQualification(
+                        villageManager, qualification.getId(), "APPROVE", null
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, reviewDenied.errorCode());
+        BusinessException rejectWithoutReason = assertThrows(BusinessException.class,
+                () -> productService.reviewQualification(adminId, qualification.getId(), "REJECT", null));
+        assertEquals(ErrorCode.BAD_REQUEST, rejectWithoutReason.errorCode());
+        var rejected = productService.reviewQualification(
+                adminId, qualification.getId(), "REJECT", "资质不清晰"
+        );
+        assertEquals("REJECTED", rejected.getStatus());
+        assertEquals(0, productService.listApprovedQualifications(product.getId()).size());
+
+        String imageQualificationFile = insertFileMetadata(
+                villageManager, villageOne, "ASSET-QUAL-IMG-" + product.getId(), "image/png"
+        );
+        var second = productService.submitQualification(
+                villageManager, product.getId(), "生产许可证", imageQualificationFile
+        );
+        var approved = productService.reviewQualification(
+                adminId, second.getId(), "APPROVE", null
+        );
+        assertEquals("APPROVED", approved.getStatus());
+        assertEquals(1, productService.listApprovedQualifications(product.getId()).size());
+        assertEquals(2, productService.listQualificationsForAdmin(adminId, product.getId()).size());
+
+        String textFile = insertFileMetadata(
+                villageManager, villageOne, "ASSET-TEXT-" + product.getId(), "text/plain"
+        );
+        BusinessException badType = assertThrows(BusinessException.class,
+                () -> productService.submitQualification(
+                        villageManager, product.getId(), "错误类型资质", textFile
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, badType.errorCode());
     }
     private void confirmReceipt(OrderRecord order) {
         logisticsService.createPackage(adminId, order.getOrderNo(), "SF", "SF-" + order.getOrderNo());
@@ -982,8 +1054,28 @@ class CommerceFlowIntegrationTest {
 
     private long createAndPublishProduct(long villageId, String name, String price) {
         ProductRecord created = productService.create(adminId, buildProduct(villageId, name, price));
+        attachProductMedia(adminId, villageId, created.getId(), created.getProductNo());
         productService.publish(adminId, created.getId());
         return created.getId();
+    }
+
+    private String insertFileMetadata(long ownerUserId, long villageId, String fileKey, String mime) {
+        String fileNo = ("FIL-" + fileKey).replace("-", "");
+        if (fileNo.length() > 64) {
+            fileNo = fileNo.substring(0, 64);
+        }
+        jdbcTemplate.update("""
+                INSERT INTO file_metadata(
+                    file_no, object_key, original_name, mime_type, size_bytes, sha256,
+                    owner_user_id, village_id, business_type, sensitivity, scan_status, status
+                ) VALUES (?, ?, 'asset.bin', ?, 128, ?, ?, ?, 'PRODUCT_ASSET', 'INTERNAL', 'CLEAN', 'ACTIVE')
+                """, fileNo, "p2/media/" + fileNo + ".bin", mime, "a".repeat(64), ownerUserId, villageId);
+        return fileNo;
+    }
+
+    private void attachProductMedia(long ownerUserId, long villageId, long productId, String fileKey) {
+        String fileNo = insertFileMetadata(ownerUserId, villageId, "MEDIA-" + fileKey, "image/png");
+        productService.replaceMedia(ownerUserId, productId, List.of(fileNo));
     }
 
     private ProductRecord buildProduct(long villageId, String name, String price) {
@@ -1032,6 +1124,9 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM product_category WHERE category_code <> 'AGRI'");
         jdbcTemplate.update("DELETE FROM sensitive_word_rule_history");
         jdbcTemplate.update("DELETE FROM sensitive_word_rule WHERE word <> '违禁'");
+        jdbcTemplate.update("DELETE FROM product_qualification");
+        jdbcTemplate.update("DELETE FROM product_media");
+        jdbcTemplate.update("DELETE FROM file_metadata");
         jdbcTemplate.update("DELETE FROM product_favorite");
         jdbcTemplate.update("DELETE FROM product");
         jdbcTemplate.update("DELETE FROM sys_config");
@@ -1135,6 +1230,7 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
 
 
 
