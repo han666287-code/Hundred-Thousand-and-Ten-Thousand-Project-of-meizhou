@@ -10,6 +10,7 @@ import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.CartItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
+import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -61,6 +63,9 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private PaymentService paymentService;
+
+    @Autowired
+    private PaymentConfigurationService paymentConfigurationService;
 
     @Autowired
     private AftersaleService aftersaleService;
@@ -345,6 +350,13 @@ class CommerceFlowIntegrationTest {
         assertEquals(villageOne, record.getVillageId().longValue());
         assertEquals(1, count("SELECT COUNT(*) FROM aftersale_case WHERE order_no = ?", order.getOrderNo()));
 
+        assertEquals(1, aftersaleService.listForAdmin(adminId, villageOne, "PENDING", 50).size());
+        long villageAftersaleManager = insertUser("USR-AFTERSALE-VILLAGE");
+        grantVillage(villageAftersaleManager, villageOne, "aftersale:manage");
+        assertEquals(1, aftersaleService.listForAdmin(villageAftersaleManager, villageOne, "PENDING", 50).size());
+        BusinessException listNoScope = assertThrows(BusinessException.class,
+                () -> aftersaleService.listForAdmin(villageAftersaleManager, villageTwo, null, 50));
+        assertEquals(ErrorCode.FORBIDDEN, listNoScope.errorCode());
         BusinessException noPermission = assertThrows(BusinessException.class,
                 () -> aftersaleService.processRefund(
                         buyerId, record.getAftersaleNo(), new BigDecimal("10.00"), "aftersale-refund-denied"
@@ -451,7 +463,20 @@ class CommerceFlowIntegrationTest {
         orderService.cancelForUser(buyerId, order.getOrderNo(), "用户取消");
         assertEquals("CANCELLED", orderService.get(order.getOrderNo()).getOrderStatus());
         assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
-    }    private OrderRecord createOrder(int quantity, String idempotencyKey) {
+    }    @Test
+    void paymentConfigurationStatusIsReadOnlyAndPermissionControlled() {
+        var status = paymentConfigurationService.status(adminId);
+        assertEquals("sandbox", status.provider());
+        assertTrue(status.channelConfigured());
+        assertFalse(status.realPaymentEnabled());
+        assertEquals("GAP-006", status.gapCode());
+        assertTrue(status.message().contains("真实支付未接入"));
+
+        BusinessException denied = assertThrows(BusinessException.class,
+                () -> paymentConfigurationService.status(buyerId));
+        assertEquals(ErrorCode.FORBIDDEN, denied.errorCode());
+    }
+    private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
                 buyerId, villageOne, idempotencyKey, "张三", "13800000001", "平远县东石镇1号", null
@@ -613,6 +638,8 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
+
 
 
 

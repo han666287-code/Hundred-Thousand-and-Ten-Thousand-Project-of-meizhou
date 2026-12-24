@@ -1,0 +1,121 @@
+<script setup lang="ts">
+import { ElMessage } from 'element-plus'
+import { onMounted, reactive, ref } from 'vue'
+import httpClient from '../services/http-client'
+
+interface Aftersale {
+  id: number
+  aftersaleNo: string
+  orderNo: string
+  orderItemId: number
+  villageId: number
+  userId: number
+  aftersaleType: string
+  reason: string
+  status: string
+}
+
+const villageId = ref(1)
+const status = ref('')
+const records = ref<Aftersale[]>([])
+const loading = ref(false)
+const processing = ref('')
+const refundAmounts = reactive<Record<string, number>>({})
+
+async function load() {
+  loading.value = true
+  try {
+    const response = await httpClient.get<{ data: Aftersale[] }>('/admin/aftersales', {
+      params: { villageId: villageId.value, status: status.value || undefined, limit: 100 },
+    })
+    records.value = response.data.data
+    for (const record of records.value) {
+      if (refundAmounts[record.aftersaleNo] === undefined) {
+        refundAmounts[record.aftersaleNo] = 0
+      }
+    }
+  } catch {
+    ElMessage.error('售后列表加载失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+function newIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `refund-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+async function refund(record: Aftersale) {
+  const amount = refundAmounts[record.aftersaleNo]
+  if (!amount || amount <= 0) {
+    ElMessage.warning('请输入退款金额')
+    return
+  }
+  processing.value = record.aftersaleNo
+  try {
+    await httpClient.post(`/aftersales/${record.aftersaleNo}/refund`, { amount }, {
+      headers: { 'Idempotency-Key': newIdempotencyKey() },
+    })
+    ElMessage.success('退款已处理')
+    await load()
+  } catch {
+    ElMessage.error('退款失败，请检查权限、售后状态或退款金额')
+  } finally {
+    processing.value = ''
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <el-card>
+    <template #header>售后管理</template>
+    <el-form inline @submit.prevent="load">
+      <el-form-item label="村庄 ID">
+        <el-input-number v-model="villageId" :min="1" />
+      </el-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="status" clearable placeholder="全部状态" style="width: 150px">
+          <el-option label="待处理" value="PENDING" />
+          <el-option label="已完成" value="COMPLETED" />
+        </el-select>
+      </el-form-item>
+      <el-button type="primary" :loading="loading" @click="load">查询</el-button>
+    </el-form>
+
+    <el-table v-loading="loading" :data="records" empty-text="当前村暂无售后单">
+      <el-table-column prop="aftersaleNo" label="售后单号" min-width="220" />
+      <el-table-column prop="orderNo" label="订单号" min-width="220" />
+      <el-table-column prop="orderItemId" label="明细 ID" width="90" />
+      <el-table-column prop="aftersaleType" label="类型" width="140" />
+      <el-table-column prop="reason" label="原因" min-width="140" />
+      <el-table-column prop="status" label="状态" width="120" />
+      <el-table-column label="退款金额" width="160">
+        <template #default="{ row }">
+          <el-input-number
+            v-model="refundAmounts[row.aftersaleNo]"
+            :min="0"
+            :precision="2"
+            :disabled="row.status !== 'PENDING'"
+            size="small"
+          />
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="110">
+        <template #default="{ row }">
+          <el-button
+            type="primary"
+            size="small"
+            :loading="processing === row.aftersaleNo"
+            :disabled="row.status !== 'PENDING'"
+            @click="refund(row)"
+          >退款</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+  </el-card>
+</template>

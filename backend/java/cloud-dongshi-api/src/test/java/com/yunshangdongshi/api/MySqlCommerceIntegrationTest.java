@@ -236,6 +236,15 @@ class MySqlCommerceIntegrationTest {
         jdbcTemplate.update("DELETE FROM org_user_role");
         jdbcTemplate.update("DELETE FROM org_role_permission");
         jdbcTemplate.update("DELETE FROM org_role");
+        jdbcTemplate.update("DELETE FROM identity_account_relation");
+        jdbcTemplate.update("DELETE FROM identity_teacher_import_row");
+        jdbcTemplate.update("DELETE FROM identity_teacher_import_batch");
+        jdbcTemplate.update("DELETE FROM identity_teacher_profile");
+        jdbcTemplate.update("DELETE FROM identity_user_address");
+        jdbcTemplate.update("DELETE FROM identity_user_profile");
+        jdbcTemplate.update("DELETE FROM identity_session");
+        jdbcTemplate.update("DELETE FROM identity_external_account");
+        jdbcTemplate.update("DELETE FROM identity_password_credential");
         jdbcTemplate.update("DELETE FROM identity_user");
         jdbcTemplate.update("DELETE FROM village");
     }
@@ -299,3 +308,4 @@ class MySqlCommerceIntegrationTest {
                 () -> "expected " + expected + " but was " + actual);
     }
 }
+

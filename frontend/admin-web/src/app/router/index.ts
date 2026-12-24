@@ -25,8 +25,20 @@ const router = createRouter({
           component: () => import('../../views/ProductAdminView.vue'),
         },
         {
+          path: 'inventory',
+          component: () => import('../../views/InventoryAdminView.vue'),
+        },
+        {
           path: 'orders',
           component: () => import('../../views/OrderAdminView.vue'),
+        },
+        {
+          path: 'aftersales',
+          component: () => import('../../views/AftersaleAdminView.vue'),
+        },
+        {
+          path: 'payments',
+          component: () => import('../../views/PaymentConfigView.vue'),
         },
       ],
     },
@@ -45,8 +57,16 @@ const router = createRouter({
           component: () => import('../../views/ProductAdminView.vue'),
         },
         {
+          path: 'inventory',
+          component: () => import('../../views/InventoryAdminView.vue'),
+        },
+        {
           path: 'orders',
           component: () => import('../../views/OrderAdminView.vue'),
+        },
+        {
+          path: 'aftersales',
+          component: () => import('../../views/AftersaleAdminView.vue'),
         },
       ],
     },

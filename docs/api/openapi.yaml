@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -250,6 +250,49 @@ paths:
               schema:
                 $ref: "#/components/schemas/EmptyResponse"
 
+  /admin/aftersales:
+    get:
+      operationId: listAdminAftersales
+      summary: 管理端按村庄查询售后台账（需 aftersale:manage 与数据范围）
+      parameters:
+        - name: villageId
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: 售后台账列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AftersaleListResponse"
+
+  /admin/payments/config-status:
+    get:
+      operationId: getPaymentConfigStatus
+      summary: 查询支付配置只读状态（需 payment:manage）
+      responses:
+        "200":
+          description: 支付配置只读状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentConfigStatusResponse"
   /admin/orders/{orderNo}:
     get:
       operationId: getOrderForAdmin
@@ -730,6 +773,35 @@ components:
         amount:
           type: number
           exclusiveMinimum: 0
+    AftersaleListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/Aftersale"
+    PaymentConfigStatus:
+      type: object
+      properties:
+        provider:
+          type: string
+        channelConfigured:
+          type: boolean
+        realPaymentEnabled:
+          type: boolean
+        message:
+          type: string
+        gapCode:
+          type: string
+    PaymentConfigStatusResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentConfigStatus"
     PackageCreateRequest:
       type: object
       required: [orderNo, carrierCode, trackingNo]
@@ -748,5 +820,6 @@ components:
             data:
               type: string
               description: 包裹编号
+
 
 

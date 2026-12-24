@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -36,6 +37,11 @@ public class AftersaleService {
         this.permissionService = permissionService;
     }
 
+    public List<AftersaleRecord> listForAdmin(long operatorUserId, long villageId, String status, int limit) {
+        permissionService.requireAccess(operatorUserId, "aftersale:manage", null, villageId, null);
+        String normalizedStatus = status == null || status.isBlank() ? null : status.trim();
+        return mapper.listByVillage(villageId, normalizedStatus, Math.min(Math.max(limit, 1), 100));
+    }
     @Transactional
     public AftersaleRecord create(long userId, String orderNo, long orderItemId, String type, String reason) {
         OrderRecord order = orderService.get(orderNo);
@@ -91,3 +97,4 @@ public class AftersaleService {
         mapper.updateStatus(aftersaleNo, "COMPLETED");
     }
 }
+
