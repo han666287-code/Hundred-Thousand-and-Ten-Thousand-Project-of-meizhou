@@ -162,6 +162,13 @@ class CommerceFlowIntegrationTest {
         assertAmount("10.00", jdbcTemplate.queryForObject(
                 "SELECT sale_price FROM sales_order_item WHERE order_id = ?", BigDecimal.class, loaded.getId()
         ));
+        var items = orderService.listItemsForUser(buyerId, order.getOrderNo());
+        assertEquals(1, items.size());
+        assertEquals("平远脐橙", items.get(0).getProductName());
+        assertEquals(2, items.get(0).getQuantity());
+        BusinessException foreignItems = assertThrows(BusinessException.class,
+                () -> orderService.listItemsForUser(otherUserId, order.getOrderNo()));
+        assertEquals(ErrorCode.NOT_FOUND, foreignItems.errorCode());
         assertEquals(18, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(2, scalarInt("SELECT reserved_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(0, count("SELECT COUNT(*) FROM shopping_cart_item WHERE user_id = ? AND selected = 1", buyerId));
@@ -273,6 +280,13 @@ class CommerceFlowIntegrationTest {
         assertEquals("SUCCESS", scalarString(
                 "SELECT status FROM payment_transaction WHERE channel_transaction_no = ?", channelTransactionNo
         ));
+        var items = orderService.listItemsForUser(buyerId, order.getOrderNo());
+        assertEquals(1, items.size());
+        assertEquals("平远脐橙", items.get(0).getProductName());
+        assertEquals(2, items.get(0).getQuantity());
+        BusinessException foreignItems = assertThrows(BusinessException.class,
+                () -> orderService.listItemsForUser(otherUserId, order.getOrderNo()));
+        assertEquals(ErrorCode.NOT_FOUND, foreignItems.errorCode());
         assertEquals(18, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(0, scalarInt("SELECT reserved_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(2, scalarInt("SELECT sold_quantity FROM inventory_stock WHERE product_id = ?", productA));
@@ -349,6 +363,8 @@ class CommerceFlowIntegrationTest {
         assertTrue(record.getAftersaleNo().startsWith("AFT-"));
         assertEquals(villageOne, record.getVillageId().longValue());
         assertEquals(1, count("SELECT COUNT(*) FROM aftersale_case WHERE order_no = ?", order.getOrderNo()));
+        assertEquals(1, aftersaleService.listForUser(buyerId, 50).size());
+        assertTrue(aftersaleService.listForUser(otherUserId, 50).isEmpty());
 
         assertEquals(1, aftersaleService.listForAdmin(adminId, villageOne, "PENDING", 50).size());
         long villageAftersaleManager = insertUser("USR-AFTERSALE-VILLAGE");
@@ -406,6 +422,17 @@ class CommerceFlowIntegrationTest {
                 "SELECT status FROM shipment_package WHERE package_no = ?", packageNo
         ));
 
+        var packages = logisticsService.listPackagesForUser(buyerId, order.getOrderNo());
+        assertEquals(1, packages.size());
+        assertEquals("SF123456789", packages.get(0).trackingNo());
+        assertTrue(packages.get(0).tracking().isEmpty());
+        BusinessException foreignPackages = assertThrows(BusinessException.class,
+                () -> logisticsService.listPackagesForUser(otherUserId, order.getOrderNo()));
+        assertEquals(ErrorCode.NOT_FOUND, foreignPackages.errorCode());
+        BusinessException buyerAdminPackages = assertThrows(BusinessException.class,
+                () -> logisticsService.listPackagesForAdmin(buyerId, order.getOrderNo()));
+        assertEquals(ErrorCode.FORBIDDEN, buyerAdminPackages.errorCode());
+        assertEquals(1, logisticsService.listPackagesForAdmin(adminId, order.getOrderNo()).size());
         BusinessException error = assertThrows(BusinessException.class,
                 () -> logisticsService.refresh(packageNo, "SF", "SF123456789"));
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
@@ -638,6 +665,7 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
 
 
 

@@ -37,6 +37,9 @@ public class AftersaleService {
         this.permissionService = permissionService;
     }
 
+    public List<AftersaleRecord> listForUser(long userId, int limit) {
+        return mapper.listByUser(userId, Math.min(Math.max(limit, 1), 100));
+    }
     public List<AftersaleRecord> listForAdmin(long operatorUserId, long villageId, String status, int limit) {
         permissionService.requireAccess(operatorUserId, "aftersale:manage", null, villageId, null);
         String normalizedStatus = status == null || status.isBlank() ? null : status.trim();
@@ -97,4 +100,5 @@ public class AftersaleService {
         mapper.updateStatus(aftersaleNo, "COMPLETED");
     }
 }
+
 

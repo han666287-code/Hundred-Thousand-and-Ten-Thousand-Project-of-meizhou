@@ -1,0 +1,64 @@
+import { request } from '../../services/request'
+
+interface Tracking {
+  status: string
+  summary: string
+  queriedAt: string
+}
+
+interface PackageView {
+  packageNo: string
+  orderNo: string
+  carrierCode: string
+  trackingNo: string
+  status: string
+  tracking: Tracking[]
+}
+
+Page({
+  data: {
+    orderNo: '',
+    packages: [] as PackageView[],
+    loading: false,
+    message: '',
+  },
+  onLoad(options: { orderNo?: string }) {
+    if (options.orderNo) {
+      this.setData({ orderNo: options.orderNo })
+    }
+  },
+  async onShow() {
+    if (!this.data.orderNo) {
+      try {
+        const orders = await request<Array<{ orderNo: string }>>('/orders?limit=50')
+        if (orders.length) {
+          this.setData({ orderNo: orders[0].orderNo })
+        }
+      } catch {
+        this.setData({ message: '订单加载失败，请先登录' })
+        return
+      }
+    }
+    if (this.data.orderNo) {
+      await this.loadPackages()
+    }
+  },
+  onOrderNoInput(event: { detail: { value: string } }) {
+    this.setData({ orderNo: event.detail.value })
+  },
+  async loadPackages() {
+    if (!this.data.orderNo) {
+      this.setData({ message: '请输入订单号' })
+      return
+    }
+    this.setData({ loading: true, message: '' })
+    try {
+      const packages = await request<PackageView[]>(`/orders/${this.data.orderNo}/packages`)
+      this.setData({ packages, message: packages.length ? '' : '该订单暂无包裹' })
+    } catch {
+      this.setData({ packages: [], message: '物流信息加载失败，请检查订单号' })
+    } finally {
+      this.setData({ loading: false })
+    }
+  },
+})

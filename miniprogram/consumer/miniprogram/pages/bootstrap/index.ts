@@ -55,4 +55,10 @@ Page({
   openOrders() {
     wx.navigateTo({ url: '/pages/orders/index' })
   },
+  openLogistics() {
+    wx.navigateTo({ url: '/pages/logistics/index' })
+  },
+  openAftersales() {
+    wx.navigateTo({ url: '/pages/aftersales/index' })
+  },
 })

@@ -3,7 +3,9 @@
     "pages/bootstrap/index",
     "pages/catalog/index",
     "pages/cart/index",
-    "pages/orders/index"
+    "pages/orders/index",
+    "pages/logistics/index",
+    "pages/aftersales/index"
   ],
   "window": {
     "navigationBarTitleText": "云上东石",

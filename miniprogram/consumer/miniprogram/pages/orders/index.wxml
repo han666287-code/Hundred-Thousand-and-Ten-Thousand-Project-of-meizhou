@@ -1,6 +1,11 @@
 <view class="page">
   <view wx:for="{{orders}}" wx:key="orderNo" class="item">
-    <view>{{item.orderNo}}</view><view>¥{{item.payAmount}} · {{item.orderStatus}}</view>
+    <view class="order-no">{{item.orderNo}}</view>
+    <view>¥{{item.payAmount}} · {{item.orderStatus}}</view>
+    <view class="actions">
+      <button size="mini" data-order-no="{{item.orderNo}}" bindtap="openLogistics">查看物流</button>
+      <button size="mini" data-order-no="{{item.orderNo}}" bindtap="openAftersale">申请售后</button>
+    </view>
   </view>
   <view wx:if="{{!orders.length}}">暂无订单</view>
 </view>

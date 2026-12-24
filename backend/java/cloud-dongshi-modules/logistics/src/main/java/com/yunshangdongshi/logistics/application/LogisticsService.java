@@ -9,6 +9,8 @@ import com.yunshangdongshi.organization.application.PermissionService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -41,11 +43,54 @@ public class LogisticsService {
         return packageNo;
     }
 
+    public List<PackageView> listPackagesForUser(long userId, String orderNo) {
+        orderService.getForUser(userId, orderNo);
+        return packageViews(orderNo);
+    }
+
+    public List<PackageView> listPackagesForAdmin(long operatorUserId, String orderNo) {
+        OrderRecord order = orderService.get(orderNo);
+        permissionService.requireAccess(operatorUserId, "logistics:manage", null, order.getVillageId(), null);
+        return packageViews(orderNo);
+    }
+
     @Transactional
     public LogisticsGateway.TrackingResult refresh(String packageNo, String carrier, String trackingNo) {
         var result = gateway.query(carrier, trackingNo);
         mapper.tracking(packageNo, result.status(), result.summary());
         mapper.updateStatus(packageNo, result.status());
         return result;
+    }
+
+    private List<PackageView> packageViews(String orderNo) {
+        return mapper.selectByOrderNo(orderNo).stream()
+                .map(pkg -> new PackageView(
+                        pkg.getPackageNo(),
+                        pkg.getOrderNo(),
+                        pkg.getCarrierCode(),
+                        pkg.getTrackingNo(),
+                        pkg.getStatus(),
+                        mapper.selectTracking(pkg.getPackageNo()).stream()
+                                .map(tracking -> new TrackingView(
+                                        tracking.getTrackingStatus(),
+                                        tracking.getTrackingSummary(),
+                                        tracking.getQueriedAt()
+                                ))
+                                .toList()
+                ))
+                .toList();
+    }
+
+    public record PackageView(
+            String packageNo,
+            String orderNo,
+            String carrierCode,
+            String trackingNo,
+            String status,
+            List<TrackingView> tracking
+    ) {
+    }
+
+    public record TrackingView(String status, String summary, LocalDateTime queriedAt) {
     }
 }

@@ -8,6 +8,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/aftersales")
@@ -26,6 +27,16 @@ public class AftersaleController {
         ), RequestContext.currentRequestId());
     }
 
+    @GetMapping
+    public ApiResponse<List<AftersaleRecord>> list(
+            Authentication auth,
+            @RequestParam(defaultValue = "50") int limit
+    ) {
+        return ApiResponse.success(
+                service.listForUser(Long.parseLong(auth.getName()), limit),
+                RequestContext.currentRequestId()
+        );
+    }
     @PostMapping("/{no}/refund")
     public ApiResponse<Void> refund(
             Authentication auth,
@@ -42,3 +53,4 @@ public class AftersaleController {
     public record CreateRequest(String orderNo, long orderItemId, String type, String reason) {}
     public record RefundRequest(BigDecimal amount) {}
 }
+

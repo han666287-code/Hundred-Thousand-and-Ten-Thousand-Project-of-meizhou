@@ -128,6 +128,10 @@ public class OrderService {
         return item;
     }
 
+    public List<OrderItemRecord> listItemsForUser(long userId, String orderNo) {
+        OrderRecord order = getForUser(userId, orderNo);
+        return orderMapper.selectItems(order.getId());
+    }
     public OrderRecord get(String orderNo) {
         OrderRecord order = orderMapper.selectByOrderNo(orderNo);
         if (order == null) {
@@ -171,4 +175,5 @@ public class OrderService {
         }
     }
 }
+
 

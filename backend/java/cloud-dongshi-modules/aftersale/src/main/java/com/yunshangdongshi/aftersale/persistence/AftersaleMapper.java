@@ -36,6 +36,16 @@ public interface AftersaleMapper {
             @Param("limit") int limit
     );
 
+    @Select("""
+            SELECT id, aftersale_no, order_no, order_item_id, village_id, user_id,
+                   aftersale_type, reason, status
+            FROM aftersale_case
+            WHERE user_id = #{userId}
+            ORDER BY id DESC
+            LIMIT #{limit}
+            """)
+    List<AftersaleRecord> listByUser(@Param("userId") long userId, @Param("limit") int limit);
     @Update("UPDATE aftersale_case SET status = #{status} WHERE aftersale_no = #{no} AND status <> #{status}")
     int updateStatus(@Param("no") String no, @Param("status") String status);
 }
+

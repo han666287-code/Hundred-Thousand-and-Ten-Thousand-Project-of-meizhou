@@ -3,6 +3,7 @@ package com.yunshangdongshi.order.interfaces;
 import com.yunshangdongshi.common.api.ApiResponse;
 import com.yunshangdongshi.common.request.RequestContext;
 import com.yunshangdongshi.order.application.OrderService;
+import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -39,6 +40,16 @@ public class OrderController {
         );
     }
 
+    @GetMapping("/{orderNo}/items")
+    public ApiResponse<java.util.List<OrderItemRecord>> items(
+            Authentication auth,
+            @PathVariable String orderNo
+    ) {
+        return ApiResponse.success(
+                service.listItemsForUser(Long.parseLong(auth.getName()), orderNo),
+                RequestContext.currentRequestId()
+        );
+    }
     @GetMapping
     public ApiResponse<java.util.List<OrderRecord>> list(
             Authentication authentication,
@@ -65,3 +76,4 @@ public class OrderController {
     ) {
     }
 }
+
