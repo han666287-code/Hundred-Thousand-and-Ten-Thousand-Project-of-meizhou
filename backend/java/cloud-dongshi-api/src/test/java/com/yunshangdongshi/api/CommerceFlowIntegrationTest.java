@@ -11,6 +11,8 @@ import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.CartItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
+import com.yunshangdongshi.payment.application.PaymentGateway;
+import com.yunshangdongshi.payment.application.PaymentRecoveryService;
 import com.yunshangdongshi.payment.application.PaymentService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
@@ -66,6 +68,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private PaymentConfigurationService paymentConfigurationService;
+
+    @Autowired
+    private PaymentGateway paymentGateway;
+
+    @Autowired
+    private PaymentRecoveryService paymentRecoveryService;
 
     @Autowired
     private AftersaleService aftersaleService;
@@ -491,6 +499,61 @@ class CommerceFlowIntegrationTest {
         assertEquals("CANCELLED", orderService.get(order.getOrderNo()).getOrderStatus());
         assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
     }    @Test
+    void paymentRecoveryHandlesDelayedSuccessClosedChannelAndLateCallbackException() {
+        OrderRecord orderOne = createOrder(2, "order-recover-1");
+        Map<String, String> payOne = paymentService.createPayment(buyerId, orderOne.getOrderNo(), "pay-recover-1");
+        expirePlan(payOne.get("paymentPlanNo"));
+        paymentGateway.verifyCallback(payOne.get("channelTransactionNo") + "|26.00|SUCCESS", "sandbox-valid");
+        var recovered = paymentRecoveryService.verifyExpiredPayment(payOne.get("paymentPlanNo"));
+        assertEquals(PaymentRecoveryService.RecoveryState.RECOVERED, recovered.state());
+        assertEquals("PAID", orderService.get(orderOne.getOrderNo()).getPaymentStatus());
+        assertEquals(2, scalarInt("SELECT sold_quantity FROM inventory_stock WHERE product_id = ?", productA));
+
+        OrderRecord orderTwo = createOrder(1, "order-recover-2");
+        Map<String, String> payTwo = paymentService.createPayment(buyerId, orderTwo.getOrderNo(), "pay-recover-2");
+        expirePlan(payTwo.get("paymentPlanNo"));
+        assertTrue(paymentGateway.close(orderTwo.getOrderNo(), payTwo.get("channelTransactionNo")).success());
+        var closed = paymentRecoveryService.verifyExpiredPayment(payTwo.get("paymentPlanNo"));
+        assertEquals(PaymentRecoveryService.RecoveryState.CLOSED, closed.state());
+        assertEquals("CANCELLED", orderService.get(orderTwo.getOrderNo()).getOrderStatus());
+        assertEquals("CLOSED", scalarString(
+                "SELECT status FROM payment_plan WHERE payment_plan_no = ?", payTwo.get("paymentPlanNo")
+        ));
+
+        paymentService.callback(payTwo.get("channelTransactionNo") + "|16.00|SUCCESS", "sandbox-valid");
+        assertEquals("CANCELLED", orderService.get(orderTwo.getOrderNo()).getOrderStatus());
+        var openExceptions = paymentRecoveryService.listExceptions(adminId, "OPEN", 50);
+        var lateException = openExceptions.stream()
+                .filter(exception -> orderTwo.getOrderNo().equals(exception.getOrderNo()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("LATE_PAYMENT_SUCCESS", lateException.getExceptionType());
+        BusinessException buyerDenied = assertThrows(BusinessException.class,
+                () -> paymentRecoveryService.listExceptions(buyerId, "OPEN", 50));
+        assertEquals(ErrorCode.FORBIDDEN, buyerDenied.errorCode());
+        paymentRecoveryService.resolveException(adminId, lateException.getExceptionNo(), "人工核对完成");
+        assertEquals(0, paymentRecoveryService.listExceptions(adminId, "OPEN", 50).size());
+        assertEquals(1, paymentRecoveryService.listExceptions(adminId, "RESOLVED", 50).size());
+
+        OrderRecord orderThree = createOrder(1, "order-recover-3");
+        Map<String, String> payThree = paymentService.createPayment(buyerId, orderThree.getOrderNo(), "pay-recover-3");
+        expirePlan(payThree.get("paymentPlanNo"));
+        var pending = paymentRecoveryService.verifyExpiredPayment(payThree.get("paymentPlanNo"));
+        assertEquals(PaymentRecoveryService.RecoveryState.PENDING, pending.state());
+        assertEquals("PENDING_PAYMENT", orderService.get(orderThree.getOrderNo()).getOrderStatus());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM inventory_reservation WHERE order_no = ? AND status = 'LOCKED'",
+                orderThree.getOrderNo()
+        ));
+
+        BusinessException recoverDenied = assertThrows(BusinessException.class,
+                () -> paymentRecoveryService.verifyExpiredPayments(buyerId, 100));
+        assertEquals(ErrorCode.FORBIDDEN, recoverDenied.errorCode());
+        var summary = paymentRecoveryService.verifyExpiredPayments(adminId, 100);
+        assertEquals(1, summary.checked());
+        assertEquals(1, summary.pending());
+    }
+    @Test
     void paymentConfigurationStatusIsReadOnlyAndPermissionControlled() {
         var status = paymentConfigurationService.status(adminId);
         assertEquals("sandbox", status.provider());
@@ -502,6 +565,12 @@ class CommerceFlowIntegrationTest {
         BusinessException denied = assertThrows(BusinessException.class,
                 () -> paymentConfigurationService.status(buyerId));
         assertEquals(ErrorCode.FORBIDDEN, denied.errorCode());
+    }
+    private void expirePlan(String paymentPlanNo) {
+        jdbcTemplate.update(
+                "UPDATE payment_plan SET created_at = ? WHERE payment_plan_no = ?",
+                LocalDateTime.now().minusMinutes(20), paymentPlanNo
+        );
     }
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
@@ -552,6 +621,7 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM logistics_tracking");
         jdbcTemplate.update("DELETE FROM shipment_package");
         jdbcTemplate.update("DELETE FROM aftersale_case");
+        jdbcTemplate.update("DELETE FROM payment_exception");
         jdbcTemplate.update("DELETE FROM refund_order");
         jdbcTemplate.update("DELETE FROM payment_transaction");
         jdbcTemplate.update("DELETE FROM payment_plan");
@@ -665,6 +735,7 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
 
 
 

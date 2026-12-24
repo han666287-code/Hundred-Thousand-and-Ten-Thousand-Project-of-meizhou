@@ -4,6 +4,8 @@ import com.yunshangdongshi.payment.domain.PaymentPlanRecord;
 import org.apache.ibatis.annotations.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
 
 public interface PaymentMapper {
     @Insert("""
@@ -53,6 +55,24 @@ public interface PaymentMapper {
             """)
     PaymentPlanRecord selectLatestPlan(@Param("orderNo") String orderNo);
 
+    @Select("SELECT created_at FROM payment_plan WHERE payment_plan_no = #{planNo}")
+    LocalDateTime selectPlanCreatedAt(@Param("planNo") String planNo);
+
+    @Select("""
+            SELECT id, payment_plan_no, order_no, user_id, village_id, amount, channel, status
+            FROM payment_plan
+            WHERE status = 'PENDING' AND created_at < #{cutoff}
+            ORDER BY id
+            LIMIT #{limit}
+            """)
+    List<PaymentPlanRecord> selectExpiredPendingPlans(
+            @Param("cutoff") LocalDateTime cutoff,
+            @Param("limit") int limit
+    );
+
+    @Select("SELECT CURRENT_TIMESTAMP")
+    LocalDateTime currentTimestamp();
+
     @Insert("""
             INSERT INTO payment_transaction(
                 transaction_no, payment_plan_no, channel_transaction_no, amount, status
@@ -72,6 +92,9 @@ public interface PaymentMapper {
 
     @Update("UPDATE payment_plan SET status = 'PAID' WHERE payment_plan_no = #{planNo} AND status = 'PENDING'")
     int markPlanPaid(@Param("planNo") String planNo);
+
+    @Update("UPDATE payment_plan SET status = 'CLOSED' WHERE payment_plan_no = #{planNo} AND status = 'PENDING'")
+    int markPlanClosed(@Param("planNo") String planNo);
 
     @Select("""
             SELECT COALESCE(SUM(amount), 0) FROM refund_order
@@ -93,6 +116,41 @@ public interface PaymentMapper {
     int insertRefund(@Param("refundNo") String refundNo, @Param("orderNo") String orderNo,
                      @Param("planNo") String planNo, @Param("amount") BigDecimal amount,
                      @Param("key") String key);
+
+    @Insert("""
+            INSERT INTO payment_exception(
+                exception_no, order_no, payment_plan_no, channel_transaction_no,
+                exception_type, payload, status
+            ) VALUES (
+                #{exceptionNo}, #{orderNo}, #{planNo}, #{channelNo},
+                #{type}, #{payload}, 'OPEN'
+            )
+            """)
+    int insertException(
+            @Param("exceptionNo") String exceptionNo,
+            @Param("orderNo") String orderNo,
+            @Param("planNo") String planNo,
+            @Param("channelNo") String channelNo,
+            @Param("type") String type,
+            @Param("payload") String payload
+    );
+
+    @Select("""
+            SELECT id, exception_no, order_no, payment_plan_no, channel_transaction_no,
+                   exception_type, payload, status, resolution, created_at
+            FROM payment_exception
+            WHERE (#{status} IS NULL OR status = #{status})
+            ORDER BY id DESC
+            LIMIT #{limit}
+            """)
+    List<PaymentExceptionRecord> selectExceptions(@Param("status") String status, @Param("limit") int limit);
+
+    @Update("""
+            UPDATE payment_exception
+            SET status = 'RESOLVED', resolution = #{resolution}, updated_at = CURRENT_TIMESTAMP
+            WHERE exception_no = #{exceptionNo} AND status = 'OPEN'
+            """)
+    int resolveException(@Param("exceptionNo") String exceptionNo, @Param("resolution") String resolution);
 
     class RefundRecord {
         private Long id;
@@ -117,5 +175,39 @@ public interface PaymentMapper {
         public void setStatus(String status) { this.status = status; }
         public String getIdempotencyKey() { return idempotencyKey; }
         public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+    }
+
+    class PaymentExceptionRecord {
+        private Long id;
+        private String exceptionNo;
+        private String orderNo;
+        private String paymentPlanNo;
+        private String channelTransactionNo;
+        private String exceptionType;
+        private String payload;
+        private String status;
+        private String resolution;
+        private LocalDateTime createdAt;
+
+        public Long getId() { return id; }
+        public void setId(Long id) { this.id = id; }
+        public String getExceptionNo() { return exceptionNo; }
+        public void setExceptionNo(String exceptionNo) { this.exceptionNo = exceptionNo; }
+        public String getOrderNo() { return orderNo; }
+        public void setOrderNo(String orderNo) { this.orderNo = orderNo; }
+        public String getPaymentPlanNo() { return paymentPlanNo; }
+        public void setPaymentPlanNo(String paymentPlanNo) { this.paymentPlanNo = paymentPlanNo; }
+        public String getChannelTransactionNo() { return channelTransactionNo; }
+        public void setChannelTransactionNo(String channelTransactionNo) { this.channelTransactionNo = channelTransactionNo; }
+        public String getExceptionType() { return exceptionType; }
+        public void setExceptionType(String exceptionType) { this.exceptionType = exceptionType; }
+        public String getPayload() { return payload; }
+        public void setPayload(String payload) { this.payload = payload; }
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
+        public String getResolution() { return resolution; }
+        public void setResolution(String resolution) { this.resolution = resolution; }
+        public LocalDateTime getCreatedAt() { return createdAt; }
+        public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     }
 }

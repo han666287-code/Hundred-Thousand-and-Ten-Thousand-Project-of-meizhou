@@ -11,8 +11,32 @@ import java.util.Map;
 @Component
 @ConditionalOnProperty(name = "app.payment.provider", havingValue = "unavailable", matchIfMissing = true)
 public class UnavailablePaymentGateway implements PaymentGateway {
-    @Override public CreatedPayment create(String orderNo, BigDecimal amount) { throw unavailable(); }
-    @Override public VerifiedPayment verifyCallback(String payload, String signature) { throw unavailable(); }
-    @Override public RefundResult refund(String refundNo, BigDecimal amount) { throw unavailable(); }
-    private BusinessException unavailable() { return new BusinessException(ErrorCode.CONFLICT, "支付渠道尚未配置"); }
+    @Override
+    public CreatedPayment create(String orderNo, BigDecimal amount) {
+        throw unavailable();
+    }
+
+    @Override
+    public VerifiedPayment verifyCallback(String payload, String signature) {
+        throw unavailable();
+    }
+
+    @Override
+    public RefundResult refund(String refundNo, BigDecimal amount) {
+        throw unavailable();
+    }
+
+    @Override
+    public QueryResult query(String orderNo, String channelTransactionNo) {
+        throw unavailable();
+    }
+
+    @Override
+    public CloseResult close(String orderNo, String channelTransactionNo) {
+        throw unavailable();
+    }
+
+    private BusinessException unavailable() {
+        return new BusinessException(ErrorCode.CONFLICT, "支付渠道尚未配置");
+    }
 }

@@ -78,8 +78,24 @@ public class PaymentService {
         if (plan.amount().compareTo(verified.amount()) != 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "支付金额不一致");
         }
-        mapper.markPlanPaid(plan.paymentPlanNo());
-        orderService.markPaid(plan.orderNo(), verified.amount());
+        if (mapper.markPlanPaid(plan.paymentPlanNo()) == 1) {
+            orderService.markPaid(plan.orderNo(), verified.amount());
+            return;
+        }
+        PaymentPlanRecord current = mapper.selectPlan(plan.paymentPlanNo());
+        if (current != null && "PAID".equals(current.status())) {
+            orderService.markPaid(plan.orderNo(), verified.amount());
+            return;
+        }
+        String currentStatus = current == null ? "UNKNOWN" : current.status();
+        mapper.insertException(
+                "PEX-" + UUID.randomUUID(),
+                plan.orderNo(),
+                plan.paymentPlanNo(),
+                verified.channelTransactionNo(),
+                "LATE_PAYMENT_SUCCESS",
+                "支付计划状态为 " + currentStatus + "，渠道回调成功，需人工核对"
+        );
     }
 
     @Transactional

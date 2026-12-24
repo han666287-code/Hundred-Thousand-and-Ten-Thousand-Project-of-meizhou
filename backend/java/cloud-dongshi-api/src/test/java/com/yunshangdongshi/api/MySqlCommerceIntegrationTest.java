@@ -219,6 +219,7 @@ class MySqlCommerceIntegrationTest {
         jdbcTemplate.update("DELETE FROM logistics_tracking");
         jdbcTemplate.update("DELETE FROM shipment_package");
         jdbcTemplate.update("DELETE FROM aftersale_case");
+        jdbcTemplate.update("DELETE FROM payment_exception");
         jdbcTemplate.update("DELETE FROM refund_order");
         jdbcTemplate.update("DELETE FROM payment_transaction");
         jdbcTemplate.update("DELETE FROM payment_plan");
@@ -308,4 +309,5 @@ class MySqlCommerceIntegrationTest {
                 () -> "expected " + expected + " but was " + actual);
     }
 }
+
 

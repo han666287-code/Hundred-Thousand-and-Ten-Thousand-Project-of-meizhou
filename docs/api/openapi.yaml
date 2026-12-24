@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -273,6 +273,77 @@ paths:
       responses:
         "200":
           description: 取消成功或订单已非待支付
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /admin/payments/recovery/expired:
+    post:
+      operationId: recoverExpiredPayments
+      summary: 主动核实超时支付并关单或恢复支付状态（需 payment:manage）
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: 核实结果汇总
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentRecoverySummaryResponse"
+
+  /admin/payments/exceptions:
+    get:
+      operationId: listPaymentExceptions
+      summary: 查询支付异常队列（需 payment:manage）
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: 支付异常列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentExceptionListResponse"
+
+  /admin/payments/exceptions/{exceptionNo}/resolve:
+    post:
+      operationId: resolvePaymentException
+      summary: 人工处理支付异常（需 payment:manage）
+      parameters:
+        - name: exceptionNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolvePaymentExceptionRequest"
+      responses:
+        "200":
+          description: 处理完成
           content:
             application/json:
               schema:
@@ -914,6 +985,68 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/PackageView"
+    PaymentRecoverySummary:
+      type: object
+      properties:
+        checked:
+          type: integer
+        recovered:
+          type: integer
+        closed:
+          type: integer
+        pending:
+          type: integer
+        unknown:
+          type: integer
+        skipped:
+          type: integer
+    PaymentRecoverySummaryResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentRecoverySummary"
+    PaymentException:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        exceptionNo:
+          type: string
+        orderNo:
+          type: string
+        paymentPlanNo:
+          type: [string, "null"]
+        channelTransactionNo:
+          type: [string, "null"]
+        exceptionType:
+          type: string
+        payload:
+          type: [string, "null"]
+        status:
+          type: string
+        resolution:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+    PaymentExceptionListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/PaymentException"
+    ResolvePaymentExceptionRequest:
+      type: object
+      required: [resolution]
+      properties:
+        resolution:
+          type: string
     PackageCreateRequest:
       type: object
       required: [orderNo, carrierCode, trackingNo]
