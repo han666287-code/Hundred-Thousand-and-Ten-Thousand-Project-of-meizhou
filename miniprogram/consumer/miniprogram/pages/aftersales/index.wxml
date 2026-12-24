@@ -21,6 +21,16 @@
     <view>{{item.aftersaleNo}}</view>
     <view>{{item.orderNo}} · {{item.aftersaleType}} · {{item.status}}</view>
     <view class="reason">{{item.reason}}</view>
+    <view wx:if="{{item.resolutionSummary}}" class="result">处理结果：{{item.resolutionSummary}}</view>
+    <view wx:if="{{item.compensationAmount}}" class="result">补偿金额：¥{{item.compensationAmount}}</view>
+    <button
+      wx:if="{{item.status === 'COMPLETED' && !item.userConfirmed}}"
+      class="confirm-button"
+      type="primary"
+      size="mini"
+      data-aftersale-no="{{item.aftersaleNo}}"
+      bindtap="confirmResult"
+    >确认处理结果</button>
   </view>
   <view wx:if="{{!records.length}}" class="empty">暂无售后记录</view>
 </view>

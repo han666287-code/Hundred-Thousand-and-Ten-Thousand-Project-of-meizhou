@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.6.0
+  version: 0.7.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -392,6 +392,79 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentConfigStatusResponse"
+  /admin/aftersales/{no}/reissue:
+    post:
+      operationId: processAftersaleReissue
+      summary: 执行售后补发并记录库存出库（需 aftersale:manage）
+      parameters:
+        - name: no
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AftersaleOutboundRequest"
+      responses:
+        "200":
+          description: 补发出库已记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /admin/aftersales/{no}/exchange:
+    post:
+      operationId: processAftersaleExchange
+      summary: 执行售后换货并记录库存出库（需 aftersale:manage）
+      parameters:
+        - name: no
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AftersaleOutboundRequest"
+      responses:
+        "200":
+          description: 换货出库已记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /admin/aftersales/{no}/compensation:
+    post:
+      operationId: processAftersaleCompensation
+      summary: 执行商品补偿并记录问题等级/计算依据/协商结果（需 aftersale:manage）
+      parameters:
+        - name: no
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AftersaleCompensationRequest"
+      responses:
+        "200":
+          description: 商品补偿已处理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
   /admin/orders/{orderNo}:
     get:
       operationId: getOrderForAdmin
@@ -487,6 +560,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AftersaleResponse"
+
+  /aftersales/{no}/confirm:
+    post:
+      operationId: confirmAftersaleResult
+      summary: 用户确认已完成的售后处理结果
+      parameters:
+        - name: no
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 确认完成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
 
   /aftersales/{no}/refund:
     post:
@@ -863,6 +954,29 @@ components:
           type: string
         status:
           type: string
+        userConfirmed:
+          type: [boolean, "null"]
+        problemLevel:
+          type: [string, "null"]
+        resolutionType:
+          type: [string, "null"]
+        resolutionSummary:
+          type: [string, "null"]
+        compensationAmount:
+          type: [number, "null"]
+        compensationBasis:
+          type: [string, "null"]
+        negotiatedResult:
+          type: [string, "null"]
+        operatorUserId:
+          type: [integer, "null"]
+          format: int64
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+        confirmedAt:
+          type: [string, "null"]
+          format: date-time
     AftersaleCreateRequest:
       type: object
       required: [orderNo, orderItemId, type, reason]
@@ -1047,6 +1161,30 @@ components:
       properties:
         resolution:
           type: string
+    AftersaleOutboundRequest:
+      type: object
+      required: [quantity]
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+        remark:
+          type: [string, "null"]
+    AftersaleCompensationRequest:
+      type: object
+      required: [amount, problemLevel, compensationBasis, negotiatedResult]
+      properties:
+        amount:
+          type: number
+          exclusiveMinimum: 0
+        problemLevel:
+          type: string
+        compensationBasis:
+          type: string
+        negotiatedResult:
+          type: string
+        remark:
+          type: [string, "null"]
     PackageCreateRequest:
       type: object
       required: [orderNo, carrierCode, trackingNo]

@@ -5,11 +5,9 @@ import com.yunshangdongshi.aftersale.domain.AftersaleRecord;
 import com.yunshangdongshi.common.api.ApiResponse;
 import com.yunshangdongshi.common.request.RequestContext;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -33,4 +31,52 @@ public class AdminAftersaleController {
                 RequestContext.currentRequestId()
         );
     }
+
+    @PostMapping("/{no}/reissue")
+    public ApiResponse<Void> reissue(
+            Authentication auth,
+            @PathVariable String no,
+            @RequestBody OutboundRequest request
+    ) {
+        service.processReissue(
+                Long.parseLong(auth.getName()), no, request.quantity(), request.remark()
+        );
+        return ApiResponse.success(null, RequestContext.currentRequestId());
+    }
+
+    @PostMapping("/{no}/exchange")
+    public ApiResponse<Void> exchange(
+            Authentication auth,
+            @PathVariable String no,
+            @RequestBody OutboundRequest request
+    ) {
+        service.processExchange(
+                Long.parseLong(auth.getName()), no, request.quantity(), request.remark()
+        );
+        return ApiResponse.success(null, RequestContext.currentRequestId());
+    }
+
+    @PostMapping("/{no}/compensation")
+    public ApiResponse<Void> compensation(
+            Authentication auth,
+            @PathVariable String no,
+            @RequestHeader("Idempotency-Key") String key,
+            @RequestBody CompensationRequest request
+    ) {
+        service.processCompensation(
+                Long.parseLong(auth.getName()), no, request.amount(),
+                request.problemLevel(), request.compensationBasis(),
+                request.negotiatedResult(), request.remark(), key
+        );
+        return ApiResponse.success(null, RequestContext.currentRequestId());
+    }
+
+    public record OutboundRequest(int quantity, String remark) {}
+    public record CompensationRequest(
+            BigDecimal amount,
+            String problemLevel,
+            String compensationBasis,
+            String negotiatedResult,
+            String remark
+    ) {}
 }

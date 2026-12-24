@@ -7,4 +7,6 @@
 .message { margin-top: 16rpx; color: #909399; }
 .card { margin-top: 16rpx; padding: 20rpx; border: 1rpx solid #e4e7ed; border-radius: 8rpx; background: #fff; }
 .reason { margin-top: 8rpx; color: #606266; }
+.result { margin-top: 8rpx; color: #303133; }
+.confirm-button { margin-top: 16rpx; }
 .empty { margin-top: 16rpx; color: #909399; }

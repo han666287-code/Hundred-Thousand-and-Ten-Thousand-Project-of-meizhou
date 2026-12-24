@@ -346,6 +346,120 @@ class CommerceFlowIntegrationTest {
         assertEquals(ErrorCode.CONFLICT, exhausted.errorCode());
     }
     @Test
+    void aftersaleSupportsReissueExchangeCompensationAndUserConfirm() {
+        OrderRecord orderReissue = createPaidOrder(2, "order-reissue-1", "pay-reissue-1");
+        Long itemReissue = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderReissue.getId()
+        );
+        AftersaleRecord reissueRecord = aftersaleService.create(
+                buyerId, orderReissue.getOrderNo(), itemReissue, "REISSUE", "少发1件"
+        );
+        BusinessException buyerResponse = assertThrows(BusinessException.class,
+                () -> aftersaleService.processReissue(buyerId, reissueRecord.getAftersaleNo(), 1, "越权补发"));
+        assertEquals(ErrorCode.FORBIDDEN, buyerResponse.errorCode());
+
+        aftersaleService.processReissue(adminId, reissueRecord.getAftersaleNo(), 1, "补发1件");
+        assertEquals("COMPLETED", scalarString(
+                "SELECT status FROM aftersale_case WHERE aftersale_no = ?", reissueRecord.getAftersaleNo()
+        ));
+        assertEquals("REISSUE", scalarString(
+                "SELECT resolution_type FROM aftersale_case WHERE aftersale_no = ?", reissueRecord.getAftersaleNo()
+        ));
+        assertEquals(17, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM aftersale_outbound WHERE aftersale_no = ? AND outbound_type = 'REISSUE' AND quantity = 1",
+                reissueRecord.getAftersaleNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM inventory_ledger WHERE business_no = ? AND change_type = 'AFTERSALE_OUTBOUND'",
+                reissueRecord.getAftersaleNo()
+        ));
+        aftersaleService.processReissue(adminId, reissueRecord.getAftersaleNo(), 1, "补发1件");
+        assertEquals(17, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
+        BusinessException replayConflict = assertThrows(BusinessException.class,
+                () -> aftersaleService.processReissue(adminId, reissueRecord.getAftersaleNo(), 2, "重复补发"));
+        assertEquals(ErrorCode.CONFLICT, replayConflict.errorCode());
+
+        BusinessException otherConfirm = assertThrows(BusinessException.class,
+                () -> aftersaleService.confirmResult(otherUserId, reissueRecord.getAftersaleNo()));
+        assertEquals(ErrorCode.NOT_FOUND, otherConfirm.errorCode());
+        aftersaleService.confirmResult(buyerId, reissueRecord.getAftersaleNo());
+        assertEquals(1, scalarInt(
+                "SELECT user_confirmed FROM aftersale_case WHERE aftersale_no = ?", reissueRecord.getAftersaleNo()
+        ));
+        aftersaleService.confirmResult(buyerId, reissueRecord.getAftersaleNo());
+
+        OrderRecord orderExchange = createPaidOrder(1, "order-exchange-1", "pay-exchange-1");
+        Long itemExchange = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderExchange.getId()
+        );
+        AftersaleRecord exchangeRecord = aftersaleService.create(
+                buyerId, orderExchange.getOrderNo(), itemExchange, "EXCHANGE", "尺码不合适"
+        );
+        aftersaleService.processExchange(adminId, exchangeRecord.getAftersaleNo(), 1, "换货出库");
+        assertEquals(15, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM aftersale_outbound WHERE aftersale_no = ? AND outbound_type = 'EXCHANGE'",
+                exchangeRecord.getAftersaleNo()
+        ));
+        BusinessException wrongRefund = assertThrows(BusinessException.class,
+                () -> aftersaleService.processRefund(
+                        adminId, exchangeRecord.getAftersaleNo(), new BigDecimal("1.00"), "wrong-refund"
+                ));
+        assertEquals(ErrorCode.CONFLICT, wrongRefund.errorCode());
+
+        OrderRecord orderComp = createPaidOrder(2, "order-comp-1", "pay-comp-1");
+        Long itemComp = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderComp.getId()
+        );
+        AftersaleRecord compRecord = aftersaleService.create(
+                buyerId, orderComp.getOrderNo(), itemComp, "COMPENSATION", "部分受损"
+        );
+        BusinessException tooMuch = assertThrows(BusinessException.class,
+                () -> aftersaleService.processCompensation(
+                        adminId, compRecord.getAftersaleNo(), new BigDecimal("20.01"),
+                        "MINOR", "按整件价", "协商", null, "comp-too-much"
+                ));
+        assertEquals(ErrorCode.CONFLICT, tooMuch.errorCode());
+        BusinessException missingFields = assertThrows(BusinessException.class,
+                () -> aftersaleService.processCompensation(
+                        adminId, compRecord.getAftersaleNo(), new BigDecimal("5.00"),
+                        null, "按整件价", "协商", null, "comp-missing"
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, missingFields.errorCode());
+
+        aftersaleService.processCompensation(
+                adminId, compRecord.getAftersaleNo(), new BigDecimal("5.00"),
+                "MINOR", "按受损比例计算", "协商补偿5元", "买家同意", "comp-key-1"
+        );
+        assertEquals("COMPLETED", scalarString(
+                "SELECT status FROM aftersale_case WHERE aftersale_no = ?", compRecord.getAftersaleNo()
+        ));
+        assertEquals("COMPENSATION", scalarString(
+                "SELECT resolution_type FROM aftersale_case WHERE aftersale_no = ?", compRecord.getAftersaleNo()
+        ));
+        assertAmount("5.00", jdbcTemplate.queryForObject(
+                "SELECT compensation_amount FROM aftersale_case WHERE aftersale_no = ?",
+                BigDecimal.class, compRecord.getAftersaleNo()
+        ));
+        assertEquals("MINOR", scalarString(
+                "SELECT problem_level FROM aftersale_case WHERE aftersale_no = ?", compRecord.getAftersaleNo()
+        ));
+        assertAmount("5.00", orderService.get(orderComp.getOrderNo()).getRefundedAmount());
+        assertEquals("PART_REFUNDED", orderService.get(orderComp.getOrderNo()).getPaymentStatus());
+        aftersaleService.processCompensation(
+                adminId, compRecord.getAftersaleNo(), new BigDecimal("5.00"),
+                "MINOR", "按受损比例计算", "协商补偿5元", "买家同意", "comp-key-1"
+        );
+        assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", orderComp.getOrderNo()));
+        BusinessException compReplayNewKey = assertThrows(BusinessException.class,
+                () -> aftersaleService.processCompensation(
+                        adminId, compRecord.getAftersaleNo(), new BigDecimal("5.00"),
+                        "MINOR", "按受损比例计算", "协商补偿5元", "买家同意", "comp-key-2"
+                ));
+        assertEquals(ErrorCode.CONFLICT, compReplayNewKey.errorCode());
+    }
+    @Test
     void aftersaleIsPerItemPermissionCheckedAndUsesPaymentRefund() {
         OrderRecord order = createPaidOrder(2, "order-aftersale-1", "pay-aftersale-1");
         Long orderItemId = jdbcTemplate.queryForObject(
@@ -620,6 +734,7 @@ class CommerceFlowIntegrationTest {
     private void cleanBusinessTables() {
         jdbcTemplate.update("DELETE FROM logistics_tracking");
         jdbcTemplate.update("DELETE FROM shipment_package");
+        jdbcTemplate.update("DELETE FROM aftersale_outbound");
         jdbcTemplate.update("DELETE FROM aftersale_case");
         jdbcTemplate.update("DELETE FROM payment_exception");
         jdbcTemplate.update("DELETE FROM refund_order");
@@ -735,6 +850,7 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
 
 
 

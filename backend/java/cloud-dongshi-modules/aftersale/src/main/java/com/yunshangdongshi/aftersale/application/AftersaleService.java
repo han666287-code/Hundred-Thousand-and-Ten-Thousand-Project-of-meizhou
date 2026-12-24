@@ -4,6 +4,7 @@ import com.yunshangdongshi.aftersale.domain.AftersaleRecord;
 import com.yunshangdongshi.aftersale.persistence.AftersaleMapper;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
@@ -24,27 +25,22 @@ public class AftersaleService {
     private final OrderService orderService;
     private final PaymentService paymentService;
     private final PermissionService permissionService;
+    private final InventoryService inventoryService;
 
     public AftersaleService(
             AftersaleMapper mapper,
             OrderService orderService,
             PaymentService paymentService,
-            PermissionService permissionService
+            PermissionService permissionService,
+            InventoryService inventoryService
     ) {
         this.mapper = mapper;
         this.orderService = orderService;
         this.paymentService = paymentService;
         this.permissionService = permissionService;
+        this.inventoryService = inventoryService;
     }
 
-    public List<AftersaleRecord> listForUser(long userId, int limit) {
-        return mapper.listByUser(userId, Math.min(Math.max(limit, 1), 100));
-    }
-    public List<AftersaleRecord> listForAdmin(long operatorUserId, long villageId, String status, int limit) {
-        permissionService.requireAccess(operatorUserId, "aftersale:manage", null, villageId, null);
-        String normalizedStatus = status == null || status.isBlank() ? null : status.trim();
-        return mapper.listByVillage(villageId, normalizedStatus, Math.min(Math.max(limit, 1), 100));
-    }
     @Transactional
     public AftersaleRecord create(long userId, String orderNo, long orderItemId, String type, String reason) {
         OrderRecord order = orderService.get(orderNo);
@@ -52,6 +48,9 @@ public class AftersaleService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "售后申请不合法");
         }
         orderService.getItem(orderNo, orderItemId);
+        if (mapper.countPendingByOrderItem(orderItemId) > 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该订单商品已有待处理售后单");
+        }
         AftersaleRecord record = new AftersaleRecord();
         record.setAftersaleNo("AFT-" + UUID.randomUUID());
         record.setOrderNo(orderNo);
@@ -65,6 +64,16 @@ public class AftersaleService {
         return record;
     }
 
+    public List<AftersaleRecord> listForUser(long userId, int limit) {
+        return mapper.listByUser(userId, Math.min(Math.max(limit, 1), 100));
+    }
+
+    public List<AftersaleRecord> listForAdmin(long operatorUserId, long villageId, String status, int limit) {
+        permissionService.requireAccess(operatorUserId, "aftersale:manage", null, villageId, null);
+        String normalizedStatus = status == null || status.isBlank() ? null : status.trim();
+        return mapper.listByVillage(villageId, normalizedStatus, Math.min(Math.max(limit, 1), 100));
+    }
+
     @Transactional
     public void processRefund(
             long operatorUserId,
@@ -72,11 +81,10 @@ public class AftersaleService {
             BigDecimal amount,
             String idempotencyKey
     ) {
-        AftersaleRecord record = mapper.select(aftersaleNo);
-        if (record == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
+        AftersaleRecord record = requireManagedRecord(operatorUserId, aftersaleNo);
+        if (!"RETURN_REFUND".equals(record.getAftersaleType())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前售后类型不支持退款处理");
         }
-        permissionService.requireAccess(operatorUserId, "aftersale:manage", null, record.getVillageId(), null);
         if (amount == null || amount.signum() <= 0) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "退款金额不合法");
         }
@@ -97,8 +105,140 @@ public class AftersaleService {
             throw new BusinessException(ErrorCode.CONFLICT, "退款金额超过售后商品可退金额");
         }
         paymentService.refund(record.getOrderNo(), amount, idempotencyKey);
-        mapper.updateStatus(aftersaleNo, "COMPLETED");
+        if (mapper.complete(
+                aftersaleNo, "RETURN_REFUND", "退货退款完成",
+                null, null, null, null, operatorUserId
+        ) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后单状态更新失败");
+        }
+    }
+
+    @Transactional
+    public void processReissue(long operatorUserId, String aftersaleNo, int quantity, String remark) {
+        processOutbound(operatorUserId, aftersaleNo, "REISSUE", quantity, remark);
+    }
+
+    @Transactional
+    public void processExchange(long operatorUserId, String aftersaleNo, int quantity, String remark) {
+        processOutbound(operatorUserId, aftersaleNo, "EXCHANGE", quantity, remark);
+    }
+
+    @Transactional
+    public void processCompensation(
+            long operatorUserId,
+            String aftersaleNo,
+            BigDecimal amount,
+            String problemLevel,
+            String compensationBasis,
+            String negotiatedResult,
+            String remark,
+            String idempotencyKey
+    ) {
+        AftersaleRecord record = requireManagedRecord(operatorUserId, aftersaleNo);
+        if (!"COMPENSATION".equals(record.getAftersaleType())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前售后类型不支持商品补偿");
+        }
+        if (amount == null || amount.signum() <= 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "补偿金额不合法");
+        }
+        if (isBlank(problemLevel) || isBlank(compensationBasis) || isBlank(negotiatedResult)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "商品补偿必须记录问题等级、计算依据和协商结果");
+        }
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "缺少补偿幂等键");
+        }
+        if ("COMPLETED".equals(record.getStatus())) {
+            if (paymentService.matchesProcessedRefund(record.getOrderNo(), amount, idempotencyKey)) {
+                return;
+            }
+            throw new BusinessException(ErrorCode.CONFLICT, "售后单已完成，不能重复补偿");
+        }
+        if (!"PENDING".equals(record.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后单当前状态不可补偿");
+        }
+        OrderItemRecord item = orderService.getItem(record.getOrderNo(), record.getOrderItemId());
+        if (amount.compareTo(item.getSubtotal()) > 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "补偿金额超过售后商品可退金额");
+        }
+        paymentService.refund(record.getOrderNo(), amount, idempotencyKey);
+        String summary = isBlank(remark) ? negotiatedResult.trim() : negotiatedResult.trim() + "；" + remark.trim();
+        if (mapper.complete(
+                aftersaleNo, "COMPENSATION", summary,
+                amount, compensationBasis.trim(), negotiatedResult.trim(),
+                problemLevel.trim(), operatorUserId
+        ) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后单状态更新失败");
+        }
+    }
+
+    @Transactional
+    public void confirmResult(long userId, String aftersaleNo) {
+        AftersaleRecord record = mapper.select(aftersaleNo);
+        if (record == null || record.getUserId() == null || record.getUserId() != userId) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (!"COMPLETED".equals(record.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后尚未完成，不能确认处理结果");
+        }
+        if (Boolean.TRUE.equals(record.getUserConfirmed())) {
+            return;
+        }
+        if (mapper.confirm(aftersaleNo, userId) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后结果确认失败");
+        }
+    }
+
+    private void processOutbound(
+            long operatorUserId,
+            String aftersaleNo,
+            String expectedType,
+            int quantity,
+            String remark
+    ) {
+        AftersaleRecord record = requireManagedRecord(operatorUserId, aftersaleNo);
+        if (!expectedType.equals(record.getAftersaleType())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "当前售后类型不支持该处理方式");
+        }
+        if (quantity <= 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "出库数量不合法");
+        }
+        if ("COMPLETED".equals(record.getStatus())) {
+            AftersaleMapper.OutboundRecord existing = mapper.selectOutbound(aftersaleNo, expectedType);
+            if (existing != null && existing.getQuantity() == quantity) {
+                return;
+            }
+            throw new BusinessException(ErrorCode.CONFLICT, "售后单已完成，不能重复出库");
+        }
+        if (!"PENDING".equals(record.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后单当前状态不可出库");
+        }
+        OrderItemRecord item = orderService.getItem(record.getOrderNo(), record.getOrderItemId());
+        String summary = (isBlank(remark) ? expectedType : expectedType + "：" + remark.trim());
+        inventoryService.aftersaleOutbound(
+                aftersaleNo, record.getVillageId(), item.getProductId(), quantity, operatorUserId, summary
+        );
+        mapper.insertOutbound(
+                "OUT-" + UUID.randomUUID(), aftersaleNo, record.getOrderNo(), record.getVillageId(),
+                item.getProductId(), expectedType, quantity, operatorUserId, remark
+        );
+        if (mapper.complete(
+                aftersaleNo, expectedType, summary,
+                null, null, null, null, operatorUserId
+        ) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后单状态更新失败");
+        }
+    }
+
+    private AftersaleRecord requireManagedRecord(long operatorUserId, String aftersaleNo) {
+        AftersaleRecord record = mapper.select(aftersaleNo);
+        if (record == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        permissionService.requireAccess(operatorUserId, "aftersale:manage", null, record.getVillageId(), null);
+        return record;
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }
-
-

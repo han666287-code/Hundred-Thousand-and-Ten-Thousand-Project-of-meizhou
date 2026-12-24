@@ -56,6 +56,19 @@ public interface InventoryMapper {
 
     @Update("""
             UPDATE inventory_stock
+            SET available_quantity = available_quantity - #{quantity},
+                version = version + 1
+            WHERE product_id = #{productId}
+              AND village_id = #{villageId}
+              AND available_quantity >= #{quantity}
+            """)
+    int deductAvailable(
+            @Param("productId") long productId,
+            @Param("villageId") long villageId,
+            @Param("quantity") int quantity
+    );
+    @Update("""
+            UPDATE inventory_stock
             SET reserved_quantity = reserved_quantity - #{quantity},
                 sold_quantity = sold_quantity + #{quantity},
                 version = version + 1
@@ -152,3 +165,4 @@ public interface InventoryMapper {
         public void setStatus(String status) { this.status = status; }
     }
 }
+

@@ -83,6 +83,32 @@ public class InventoryService {
     }
 
     @Transactional
+    public void aftersaleOutbound(
+            String aftersaleNo,
+            long villageId,
+            long productId,
+            int quantity,
+            long operatorUserId,
+            String remark
+    ) {
+        if (quantity <= 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "售后退货数量不合法");
+        }
+        InventoryStock before = mapper.selectForUpdate(productId);
+        if (before == null || before.getVillageId() != villageId) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后出库库存不存在");
+        }
+        int beforeQuantity = before.getAvailableQuantity();
+        if (mapper.deductAvailable(productId, villageId, quantity) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "库存不足，无法执行售后出库");
+        }
+        InventoryStock after = mapper.selectForUpdate(productId);
+        mapper.insertLedger(
+                villageId, productId, "AFTERSALE", aftersaleNo, "AFTERSALE_OUTBOUND",
+                -quantity, beforeQuantity, after.getAvailableQuantity(), operatorUserId, remark
+        );
+    }
+    @Transactional
     public void releaseOrder(String orderNo, String reason) {
         for (var reservation : mapper.reservationsForUpdate(orderNo)) {
             if (!"LOCKED".equals(reservation.getStatus())) {
@@ -102,4 +128,5 @@ public class InventoryService {
         }
     }
 }
+
 

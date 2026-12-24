@@ -37,6 +37,7 @@ public class AftersaleController {
                 RequestContext.currentRequestId()
         );
     }
+
     @PostMapping("/{no}/refund")
     public ApiResponse<Void> refund(
             Authentication auth,
@@ -50,7 +51,12 @@ public class AftersaleController {
         return ApiResponse.success(null, RequestContext.currentRequestId());
     }
 
+    @PostMapping("/{no}/confirm")
+    public ApiResponse<Void> confirm(Authentication auth, @PathVariable String no) {
+        service.confirmResult(Long.parseLong(auth.getName()), no);
+        return ApiResponse.success(null, RequestContext.currentRequestId());
+    }
+
     public record CreateRequest(String orderNo, long orderItemId, String type, String reason) {}
     public record RefundRequest(BigDecimal amount) {}
 }
-

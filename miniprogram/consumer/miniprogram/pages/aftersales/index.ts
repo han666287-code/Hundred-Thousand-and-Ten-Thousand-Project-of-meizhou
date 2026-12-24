@@ -8,6 +8,9 @@ interface Aftersale {
   aftersaleType: string
   reason: string
   status: string
+  userConfirmed: boolean | null
+  resolutionSummary: string | null
+  compensationAmount: string | null
 }
 
 interface OrderItem {
@@ -92,9 +95,18 @@ Page({
       this.setData({ reason: '', message: '售后申请已提交' })
       await this.loadRecords()
     } catch {
-      this.setData({ message: '售后申请失败，请检查订单归属或参数' })
+      this.setData({ message: '售后申请失败，请检查订单归属、重复申请或参数' })
     } finally {
       this.setData({ submitting: false })
+    }
+  },
+  async confirmResult(event: { currentTarget: { dataset: { aftersaleNo: string } } }) {
+    try {
+      await request(`/aftersales/${event.currentTarget.dataset.aftersaleNo}/confirm`, { method: 'POST' })
+      wx.showToast({ title: '已确认处理结果', icon: 'success' })
+      await this.loadRecords()
+    } catch {
+      wx.showToast({ title: '确认处理结果失败', icon: 'none' })
     }
   },
 })
