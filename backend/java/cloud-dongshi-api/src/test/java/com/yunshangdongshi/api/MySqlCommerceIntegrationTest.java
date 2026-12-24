@@ -216,6 +216,8 @@ class MySqlCommerceIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM logistics_exception");
+        jdbcTemplate.update("DELETE FROM logistics_urge");
         jdbcTemplate.update("DELETE FROM logistics_tracking");
         jdbcTemplate.update("DELETE FROM shipment_package");
         jdbcTemplate.update("DELETE FROM aftersale_outbound");
@@ -315,6 +317,7 @@ class MySqlCommerceIntegrationTest {
                 () -> "expected " + expected + " but was " + actual);
     }
 }
+
 
 
 

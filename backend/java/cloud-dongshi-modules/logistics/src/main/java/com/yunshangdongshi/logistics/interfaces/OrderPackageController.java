@@ -3,11 +3,9 @@ package com.yunshangdongshi.logistics.interfaces;
 import com.yunshangdongshi.common.api.ApiResponse;
 import com.yunshangdongshi.common.request.RequestContext;
 import com.yunshangdongshi.logistics.application.LogisticsService;
+import com.yunshangdongshi.logistics.domain.LogisticsUrgeRecord;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
@@ -29,5 +27,20 @@ public class OrderPackageController {
                 service.listPackagesForUser(Long.parseLong(auth.getName()), orderNo),
                 RequestContext.currentRequestId()
         );
+    }
+
+    @PostMapping("/{orderNo}/urges")
+    public ApiResponse<LogisticsUrgeRecord> urge(
+            Authentication auth,
+            @PathVariable String orderNo,
+            @RequestBody UrgeRequest request
+    ) {
+        return ApiResponse.success(
+                service.createUrge(Long.parseLong(auth.getName()), orderNo, request.packageNo()),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    public record UrgeRequest(String packageNo) {
     }
 }

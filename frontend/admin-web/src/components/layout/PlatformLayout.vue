@@ -10,9 +10,11 @@ import ManagementShell from './ManagementShell.vue'
     <el-menu-item index="/platform/reviews">评价管理</el-menu-item>
     <el-menu-item index="/platform/inventory">库存管理</el-menu-item>
     <el-menu-item index="/platform/orders">订单查询</el-menu-item>
+    <el-menu-item index="/platform/logistics">物流管理</el-menu-item>
     <el-menu-item index="/platform/aftersales">售后管理</el-menu-item>
     <el-menu-item index="/platform/payments">支付配置</el-menu-item>
   </ManagementShell>
 </template>
+
 
 

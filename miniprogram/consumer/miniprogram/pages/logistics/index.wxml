@@ -8,6 +8,7 @@
     <view class="row">包裹：{{item.packageNo}}</view>
     <view class="row">承运商：{{item.carrierCode}} · 运单号：{{item.trackingNo}}</view>
     <view class="row">状态：{{item.status}}</view>
+    <button size="mini" type="primary" data-package-no="{{item.packageNo}}" bindtap="urgePackage">催件</button>
     <view wx:if="{{!item.tracking.length}}" class="empty">暂无物流轨迹（物流查询服务未配置或尚未更新）</view>
     <view wx:for="{{item.tracking}}" wx:for-item="track" wx:key="queriedAt" class="track">
       <view>{{track.status}} · {{track.summary}}</view>
@@ -15,3 +16,4 @@
     </view>
   </view>
 </view>
+

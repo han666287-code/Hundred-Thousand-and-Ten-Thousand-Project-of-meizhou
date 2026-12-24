@@ -9,7 +9,9 @@ import ManagementShell from './ManagementShell.vue'
     <el-menu-item index="/village/reviews">评价管理</el-menu-item>
     <el-menu-item index="/village/inventory">库存管理</el-menu-item>
     <el-menu-item index="/village/orders">订单管理</el-menu-item>
+    <el-menu-item index="/village/logistics">物流管理</el-menu-item>
     <el-menu-item index="/village/aftersales">售后管理</el-menu-item>
   </ManagementShell>
 </template>
+
 

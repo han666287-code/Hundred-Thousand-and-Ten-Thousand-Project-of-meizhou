@@ -31,6 +31,11 @@ public interface PackageMapper {
     List<PackageRecord> selectByOrderNo(@Param("orderNo") String orderNo);
 
     @Select("""
+            SELECT package_no, order_no, carrier_code, tracking_no, status
+            FROM shipment_package WHERE package_no = #{packageNo}
+            """)
+    PackageRecord selectByPackageNo(@Param("packageNo") String packageNo);
+    @Select("""
             SELECT package_no, tracking_status, tracking_summary, queried_at
             FROM logistics_tracking
             WHERE package_no = #{packageNo}
@@ -74,3 +79,4 @@ public interface PackageMapper {
         public void setQueriedAt(LocalDateTime queriedAt) { this.queriedAt = queriedAt; }
     }
 }
+

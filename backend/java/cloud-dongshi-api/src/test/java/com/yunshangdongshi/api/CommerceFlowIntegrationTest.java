@@ -548,6 +548,69 @@ class CommerceFlowIntegrationTest {
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
     }
     @Test
+    void logisticsSupportsMultiplePackagesExceptionsAndUrges() {
+        OrderRecord order = createPaidOrder(1, "order-log-ops-1", "pay-log-ops-1");
+        String pkgOne = logisticsService.createPackage(adminId, order.getOrderNo(), "SF", "SF-OPS-1");
+        String pkgTwo = logisticsService.createPackage(adminId, order.getOrderNo(), "YTO", "YT-OPS-2");
+        assertEquals(2, logisticsService.listPackagesForUser(buyerId, order.getOrderNo()).size());
+        assertEquals(2, logisticsService.listPackagesForAdmin(adminId, order.getOrderNo()).size());
+        assertEquals("SHIPPED", orderService.get(order.getOrderNo()).getDeliveryStatus());
+
+        BusinessException refreshError = assertThrows(BusinessException.class,
+                () -> logisticsService.refreshForAdmin(adminId, pkgOne));
+        assertEquals(ErrorCode.CONFLICT, refreshError.errorCode());
+        var exceptions = logisticsService.listExceptions(adminId, villageOne, "OPEN", 50);
+        assertEquals(1, exceptions.size());
+        assertEquals("TRACKING_QUERY_FAILED", exceptions.get(0).getExceptionType());
+        assertThrows(BusinessException.class,
+                () -> logisticsService.refreshForAdmin(adminId, pkgOne));
+        assertEquals(1, logisticsService.listExceptions(adminId, villageOne, "OPEN", 50).size());
+
+        var reported = logisticsService.reportException(
+                adminId, order.getOrderNo(), pkgTwo, "DAMAGED", "外包装破损"
+        );
+        assertEquals("OPEN", reported.getStatus());
+        assertEquals(2, logisticsService.listExceptions(adminId, villageOne, "OPEN", 50).size());
+        BusinessException buyerReportDenied = assertThrows(BusinessException.class,
+                () -> logisticsService.reportException(
+                        buyerId, order.getOrderNo(), pkgTwo, "DAMAGED", "越权登记"
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, buyerReportDenied.errorCode());
+        BusinessException wrongPackage = assertThrows(BusinessException.class,
+                () -> logisticsService.reportException(
+                        adminId, order.getOrderNo(), "PKG-NOT-EXIST", "DAMAGED", "错误包裹"
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, wrongPackage.errorCode());
+
+        var resolved = logisticsService.resolveException(
+                adminId, exceptions.get(0).getExceptionNo(), "已联系快递核实"
+        );
+        assertEquals("RESOLVED", resolved.getStatus());
+        assertEquals(1, logisticsService.listExceptions(adminId, villageOne, "OPEN", 50).size());
+        BusinessException resolveAgain = assertThrows(BusinessException.class,
+                () -> logisticsService.resolveException(
+                        adminId, exceptions.get(0).getExceptionNo(), "重复处理"
+                ));
+        assertEquals(ErrorCode.CONFLICT, resolveAgain.errorCode());
+
+        var urge = logisticsService.createUrge(buyerId, order.getOrderNo(), pkgOne);
+        assertEquals("PENDING", urge.getStatus());
+        assertEquals("CREATED", urge.getLogisticsStatus());
+        BusinessException foreignUrge = assertThrows(BusinessException.class,
+                () -> logisticsService.createUrge(otherUserId, order.getOrderNo(), pkgOne));
+        assertEquals(ErrorCode.NOT_FOUND, foreignUrge.errorCode());
+        var urges = logisticsService.listUrges(adminId, villageOne, "PENDING", 50);
+        assertEquals(1, urges.size());
+        var handled = logisticsService.handleUrge(adminId, urge.getUrgeNo(), "已催促快递");
+        assertEquals("HANDLED", handled.getStatus());
+        BusinessException handleAgain = assertThrows(BusinessException.class,
+                () -> logisticsService.handleUrge(adminId, urge.getUrgeNo(), "重复处理"));
+        assertEquals(ErrorCode.CONFLICT, handleAgain.errorCode());
+        BusinessException buyerUrgeList = assertThrows(BusinessException.class,
+                () -> logisticsService.listUrges(buyerId, villageOne, null, 50));
+        assertEquals(ErrorCode.FORBIDDEN, buyerUrgeList.errorCode());
+    }
+    @Test
     void logisticsRequiresPermissionAndDoesNotFabricateTracking() {
         OrderRecord order = createOrder(1, "order-logistics-1");
         BusinessException noPermission = assertThrows(BusinessException.class,
@@ -944,6 +1007,8 @@ class CommerceFlowIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM logistics_exception");
+        jdbcTemplate.update("DELETE FROM logistics_urge");
         jdbcTemplate.update("DELETE FROM logistics_tracking");
         jdbcTemplate.update("DELETE FROM shipment_package");
         jdbcTemplate.update("DELETE FROM aftersale_outbound");
@@ -1070,6 +1135,7 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
 
 
 

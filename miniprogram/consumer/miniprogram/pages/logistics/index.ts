@@ -46,7 +46,17 @@ Page({
   onOrderNoInput(event: { detail: { value: string } }) {
     this.setData({ orderNo: event.detail.value })
   },
-  async loadPackages() {
+  async urgePackage(event: { currentTarget: { dataset: { packageNo: string } } }) {
+    try {
+      await request(`/orders/${this.data.orderNo}/urges`, {
+        method: 'POST',
+        data: { packageNo: event.currentTarget.dataset.packageNo },
+      })
+      wx.showToast({ title: '已催件', icon: 'success' })
+    } catch {
+      wx.showToast({ title: '催件失败', icon: 'none' })
+    }
+  },  async loadPackages() {
     if (!this.data.orderNo) {
       this.setData({ message: '请输入订单号' })
       return
@@ -62,3 +72,4 @@ Page({
     }
   },
 })
+

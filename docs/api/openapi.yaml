@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.9.0
+  version: 0.10.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -488,6 +488,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProductReviewResponse"
 
+  /orders/{orderNo}/urges:
+    post:
+      operationId: createLogisticsUrge
+      summary: 用户对本人订单/包裹发起催件
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogisticsUrgeRequest"
+      responses:
+        "200":
+          description: 催件记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogisticsUrgeResponse"
+
   /orders/{orderNo}/cancel:
     post:
       operationId: cancelOrder
@@ -745,6 +765,166 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmptyResponse"
+
+  /admin/orders/{orderNo}/packages:
+    get:
+      operationId: listAdminOrderPackages
+      summary: 管理端查询订单多包裹与轨迹（需 logistics:manage 与数据范围）
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 订单包裹列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PackageListResponse"
+
+  /admin/packages/{packageNo}/refresh:
+    post:
+      operationId: refreshPackageTracking
+      summary: 管理端刷新物流轨迹（失败时记录异常，不伪造轨迹）
+      parameters:
+        - name: packageNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 物流查询结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackingResultResponse"
+
+  /admin/logistics/exceptions:
+    get:
+      operationId: listLogisticsExceptions
+      summary: 查询物流异常队列（需 logistics:manage 与数据范围）
+      parameters:
+        - name: villageId
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: 物流异常列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogisticsExceptionListResponse"
+    post:
+      operationId: reportLogisticsException
+      summary: 登记物流异常（需 logistics:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportLogisticsExceptionRequest"
+      responses:
+        "200":
+          description: 物流异常记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogisticsExceptionResponse"
+
+  /admin/logistics/exceptions/{exceptionNo}/resolve:
+    post:
+      operationId: resolveLogisticsException
+      summary: 处理物流异常（需 logistics:manage 与数据范围）
+      parameters:
+        - name: exceptionNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogisticsHandleRequest"
+      responses:
+        "200":
+          description: 处理后的物流异常
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogisticsExceptionResponse"
+
+  /admin/logistics/urges:
+    get:
+      operationId: listLogisticsUrges
+      summary: 查询催件记录（需 logistics:manage 与数据范围）
+      parameters:
+        - name: villageId
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: 催件记录列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogisticsUrgeListResponse"
+
+  /admin/logistics/urges/{urgeNo}/handle:
+    post:
+      operationId: handleLogisticsUrge
+      summary: 处理用户催件（需 logistics:manage 与数据范围）
+      parameters:
+        - name: urgeNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogisticsHandleRequest"
+      responses:
+        "200":
+          description: 处理后的催件记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogisticsUrgeResponse"
 
   /admin/orders/{orderNo}:
     get:
@@ -1833,6 +2013,146 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/SensitiveWordHistory"
+    LogisticsUrgeRequest:
+      type: object
+      properties:
+        packageNo:
+          type: [string, "null"]
+    LogisticsUrge:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        urgeNo:
+          type: string
+        orderNo:
+          type: string
+        packageNo:
+          type: [string, "null"]
+        villageId:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        logisticsStatus:
+          type: string
+        status:
+          type: string
+        handledBy:
+          type: [integer, "null"]
+          format: int64
+        handlingNote:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        handledAt:
+          type: [string, "null"]
+          format: date-time
+    LogisticsUrgeResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/LogisticsUrge"
+    LogisticsUrgeListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/LogisticsUrge"
+    LogisticsException:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        exceptionNo:
+          type: string
+        orderNo:
+          type: string
+        packageNo:
+          type: [string, "null"]
+        villageId:
+          type: integer
+          format: int64
+        exceptionType:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+        reportedBy:
+          type: integer
+          format: int64
+        handledBy:
+          type: [integer, "null"]
+          format: int64
+        handlingNote:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: [string, "null"]
+          format: date-time
+    ReportLogisticsExceptionRequest:
+      type: object
+      required: [orderNo, exceptionType, description]
+      properties:
+        orderNo:
+          type: string
+        packageNo:
+          type: [string, "null"]
+        exceptionType:
+          type: string
+        description:
+          type: string
+    LogisticsExceptionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/LogisticsException"
+    LogisticsExceptionListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/LogisticsException"
+    LogisticsHandleRequest:
+      type: object
+      required: [handlingNote]
+      properties:
+        handlingNote:
+          type: string
+    TrackingResult:
+      type: object
+      properties:
+        status:
+          type: string
+        summary:
+          type: string
+    TrackingResultResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TrackingResult"
     PackageCreateRequest:
       type: object
       required: [orderNo, carrierCode, trackingNo]
