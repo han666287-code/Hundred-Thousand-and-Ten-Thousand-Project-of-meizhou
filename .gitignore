@@ -29,3 +29,5 @@ venv/
 # WeChat developer tools
 miniprogram/consumer/.wxcloud/
 miniprogram/consumer/miniprogram_npm/
+project.private.config.json
+

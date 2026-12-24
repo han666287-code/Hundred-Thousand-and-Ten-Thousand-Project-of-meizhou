@@ -1,0 +1,28 @@
+{
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "libVersion": "trial",
+  "miniprogramRoot": "miniprogram/consumer/miniprogram/",
+  "projectname": "cloud-dongshi-consumer",
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "typescript": true,
+    "urlCheck": false,
+    "enhance": true,
+    "packNpmRelationList": [],
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    },
+    "useCompilerPlugins": false
+  },
+  "packOptions": {
+    "ignore": [],
+    "include": []
+  },
+  "simulatorPluginLibVersion": {},
+  "editorSetting": {}
+}
