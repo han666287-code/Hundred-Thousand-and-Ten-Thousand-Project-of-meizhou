@@ -19,7 +19,7 @@ const error = ref('')
 async function search() {
   error.value = ''
   try {
-    const response = await httpClient.get<{ data: Order }>(`/orders/${orderNo.value}`)
+    const response = await httpClient.get<{ data: Order }>(`/admin/orders/${orderNo.value}`)
     order.value = response.data.data
   } catch {
     order.value = null
@@ -49,3 +49,4 @@ async function search() {
     </el-descriptions>
   </el-card>
 </template>
+

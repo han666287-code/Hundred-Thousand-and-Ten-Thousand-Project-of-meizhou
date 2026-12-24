@@ -229,7 +229,12 @@ class CommerceFlowIntegrationTest {
 
         Map<String, String> replay = paymentService.createPayment(buyerId, order.getOrderNo(), "pay-key-1");
         assertEquals(planNo, replay.get("paymentPlanNo"));
+        assertEquals(channelTransactionNo, replay.get("channelTransactionNo"));
+        assertEquals("26.00", replay.get("amount"));
         assertEquals("PENDING", replay.get("status"));
+        BusinessException keyReuse = assertThrows(BusinessException.class,
+                () -> paymentService.createPayment(buyerId, "ORD-OTHER", "pay-key-1"));
+        assertEquals(ErrorCode.CONFLICT, keyReuse.errorCode());
         assertEquals(1, count("SELECT COUNT(*) FROM payment_plan WHERE order_no = ?", order.getOrderNo()));
 
         BusinessException foreign = assertThrows(BusinessException.class,
@@ -282,21 +287,29 @@ class CommerceFlowIntegrationTest {
     }
 
     @Test
-    void refundRespectsRefundableLimit() {
+    void refundRespectsRefundableLimitAndIdempotency() {
         OrderRecord order = createPaidOrder(2, "order-refund-1", "pay-refund-1");
 
-        paymentService.refund(order.getOrderNo(), new BigDecimal("10.00"), "refund-key-1");
+        paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "refund-key-1");
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
-        assertAmount("10.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
         assertEquals("PART_REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
 
+        paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "refund-key-1");
+        assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+        assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+
+        BusinessException keyConflict = assertThrows(BusinessException.class,
+                () -> paymentService.refund(order.getOrderNo(), new BigDecimal("12.00"), "refund-key-1"));
+        assertEquals(ErrorCode.CONFLICT, keyConflict.errorCode());
+
         BusinessException over = assertThrows(BusinessException.class,
-                () -> paymentService.refund(order.getOrderNo(), new BigDecimal("17.00"), "refund-key-2"));
+                () -> paymentService.refund(order.getOrderNo(), new BigDecimal("14.00"), "refund-key-2"));
         assertEquals(ErrorCode.CONFLICT, over.errorCode());
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
-        assertAmount("10.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
 
-        paymentService.refund(order.getOrderNo(), new BigDecimal("16.00"), "refund-key-3");
+        paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "refund-key-3");
         assertEquals(2, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
         assertAmount("26.00", orderService.get(order.getOrderNo()).getRefundedAmount());
         assertEquals("REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
@@ -305,9 +318,8 @@ class CommerceFlowIntegrationTest {
                 () -> paymentService.refund(order.getOrderNo(), new BigDecimal("0.01"), "refund-key-4"));
         assertEquals(ErrorCode.CONFLICT, exhausted.errorCode());
     }
-
     @Test
-    void aftersaleIsPerItemAndUsesPaymentRefund() {
+    void aftersaleIsPerItemPermissionCheckedAndUsesPaymentRefund() {
         OrderRecord order = createPaidOrder(2, "order-aftersale-1", "pay-aftersale-1");
         Long orderItemId = jdbcTemplate.queryForObject(
                 "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, order.getId()
@@ -321,29 +333,62 @@ class CommerceFlowIntegrationTest {
                 () -> aftersaleService.create(otherUserId, order.getOrderNo(), orderItemId, "RETURN_REFUND", "破损"));
         assertEquals(ErrorCode.BAD_REQUEST, foreign.errorCode());
 
+        BusinessException invalidItem = assertThrows(BusinessException.class,
+                () -> aftersaleService.create(buyerId, order.getOrderNo(), 999999L, "RETURN_REFUND", "破损"));
+        assertEquals(ErrorCode.BAD_REQUEST, invalidItem.errorCode());
+
         AftersaleRecord record = aftersaleService.create(
                 buyerId, order.getOrderNo(), orderItemId, "RETURN_REFUND", "商品破损"
         );
         assertEquals("PENDING", record.getStatus());
         assertTrue(record.getAftersaleNo().startsWith("AFT-"));
-        assertEquals(villageOne, jdbcTemplate.queryForObject(
-                "SELECT village_id FROM aftersale_case WHERE aftersale_no = ?",
-                Long.class, record.getAftersaleNo()
-        ).longValue());
+        assertEquals(villageOne, record.getVillageId().longValue());
         assertEquals(1, count("SELECT COUNT(*) FROM aftersale_case WHERE order_no = ?", order.getOrderNo()));
 
-        aftersaleService.processRefund(record.getAftersaleNo(), new BigDecimal("10.00"), "aftersale-refund-1");
+        BusinessException noPermission = assertThrows(BusinessException.class,
+                () -> aftersaleService.processRefund(
+                        buyerId, record.getAftersaleNo(), new BigDecimal("10.00"), "aftersale-refund-denied"
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, noPermission.errorCode());
+
+        BusinessException tooMuch = assertThrows(BusinessException.class,
+                () -> aftersaleService.processRefund(
+                        adminId, record.getAftersaleNo(), new BigDecimal("20.01"), "aftersale-refund-too-much"
+                ));
+        assertEquals(ErrorCode.CONFLICT, tooMuch.errorCode());
+        assertEquals("PENDING", scalarString(
+                "SELECT status FROM aftersale_case WHERE aftersale_no = ?", record.getAftersaleNo()
+        ));
+
+        aftersaleService.processRefund(
+                adminId, record.getAftersaleNo(), new BigDecimal("10.00"), "aftersale-refund-1"
+        );
         assertEquals("COMPLETED", scalarString(
                 "SELECT status FROM aftersale_case WHERE aftersale_no = ?", record.getAftersaleNo()
         ));
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
         assertAmount("10.00", orderService.get(order.getOrderNo()).getRefundedAmount());
-    }
 
+        aftersaleService.processRefund(
+                adminId, record.getAftersaleNo(), new BigDecimal("10.00"), "aftersale-refund-1"
+        );
+        assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+
+        BusinessException repeatedWithNewKey = assertThrows(BusinessException.class,
+                () -> aftersaleService.processRefund(
+                        adminId, record.getAftersaleNo(), new BigDecimal("10.00"), "aftersale-refund-2"
+                ));
+        assertEquals(ErrorCode.CONFLICT, repeatedWithNewKey.errorCode());
+        assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+    }
     @Test
-    void logisticsDoesNotFabricateTrackingWhenGatewayIsUnavailable() {
+    void logisticsRequiresPermissionAndDoesNotFabricateTracking() {
         OrderRecord order = createOrder(1, "order-logistics-1");
-        String packageNo = logisticsService.createPackage(order.getOrderNo(), "SF", "SF123456789");
+        BusinessException noPermission = assertThrows(BusinessException.class,
+                () -> logisticsService.createPackage(buyerId, order.getOrderNo(), "SF", "SF123456789"));
+        assertEquals(ErrorCode.FORBIDDEN, noPermission.errorCode());
+
+        String packageNo = logisticsService.createPackage(adminId, order.getOrderNo(), "SF", "SF123456789");
         assertTrue(packageNo.startsWith("PKG-"));
         assertEquals("CREATED", scalarString(
                 "SELECT status FROM shipment_package WHERE package_no = ?", packageNo
@@ -358,11 +403,10 @@ class CommerceFlowIntegrationTest {
                 "SELECT status FROM shipment_package WHERE package_no = ?", packageNo
         ));
     }
-
     @Test
     void pendingOrderCancelReleasesStockAndPaidOrderIsNotCancelled() {
         OrderRecord pending = createOrder(2, "order-cancel-1");
-        orderService.cancel(pending.getOrderNo(), "用户取消");
+        orderService.cancelForUser(buyerId, pending.getOrderNo(), "用户取消");
         assertEquals("CANCELLED", orderService.get(pending.getOrderNo()).getOrderStatus());
         assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(0, scalarInt("SELECT reserved_quantity FROM inventory_stock WHERE product_id = ?", productA));
@@ -371,7 +415,7 @@ class CommerceFlowIntegrationTest {
                 pending.getId()
         ));
 
-        orderService.cancel(pending.getOrderNo(), "重复取消");
+        orderService.cancelForUser(buyerId, pending.getOrderNo(), "重复取消");
         assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(1, count(
                 "SELECT COUNT(*) FROM order_status_history WHERE order_id = ? AND event_type = 'CANCEL'",
@@ -379,12 +423,35 @@ class CommerceFlowIntegrationTest {
         ));
 
         OrderRecord paid = createPaidOrder(1, "order-cancel-paid", "pay-cancel-paid");
-        orderService.cancel(paid.getOrderNo(), "超时核实路径");
+        orderService.cancelForUser(buyerId, paid.getOrderNo(), "超时核实路径");
         assertEquals("PAID", orderService.get(paid.getOrderNo()).getOrderStatus());
         assertEquals(1, scalarInt("SELECT sold_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(19, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
     }
-    private OrderRecord createOrder(int quantity, String idempotencyKey) {
+
+    @Test
+    void orderReadAndCancelAreRestrictedToOwner() {
+        OrderRecord order = createOrder(1, "order-owner-scope");
+
+        BusinessException foreignRead = assertThrows(BusinessException.class,
+                () -> orderService.getForUser(otherUserId, order.getOrderNo()));
+        assertEquals(ErrorCode.NOT_FOUND, foreignRead.errorCode());
+
+        BusinessException foreignCancel = assertThrows(BusinessException.class,
+                () -> orderService.cancelForUser(otherUserId, order.getOrderNo(), "越权取消"));
+        assertEquals(ErrorCode.NOT_FOUND, foreignCancel.errorCode());
+        assertEquals("PENDING_PAYMENT", orderService.get(order.getOrderNo()).getOrderStatus());
+        assertEquals(19, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
+
+        BusinessException buyerAdminRead = assertThrows(BusinessException.class,
+                () -> orderService.getForAdmin(buyerId, order.getOrderNo()));
+        assertEquals(ErrorCode.FORBIDDEN, buyerAdminRead.errorCode());
+        assertEquals(order.getOrderNo(), orderService.getForAdmin(adminId, order.getOrderNo()).getOrderNo());
+        orderService.getForUser(buyerId, order.getOrderNo());
+        orderService.cancelForUser(buyerId, order.getOrderNo(), "用户取消");
+        assertEquals("CANCELLED", orderService.get(order.getOrderNo()).getOrderStatus());
+        assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
+    }    private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
                 buyerId, villageOne, idempotencyKey, "张三", "13800000001", "平远县东石镇1号", null
@@ -546,4 +613,6 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
+
 

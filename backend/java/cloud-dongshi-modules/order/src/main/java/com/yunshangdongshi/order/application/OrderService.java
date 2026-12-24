@@ -8,6 +8,7 @@ import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.order.persistence.CartMapper;
 import com.yunshangdongshi.order.persistence.OrderMapper;
+import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
 import org.springframework.stereotype.Service;
@@ -26,19 +27,22 @@ public class OrderService {
     private final ProductService productService;
     private final InventoryService inventoryService;
     private final FreightPolicy freightPolicy;
+    private final PermissionService permissionService;
 
     public OrderService(
             OrderMapper orderMapper,
             CartMapper cartMapper,
             ProductService productService,
             InventoryService inventoryService,
-            FreightPolicy freightPolicy
+            FreightPolicy freightPolicy,
+            PermissionService permissionService
     ) {
         this.orderMapper = orderMapper;
         this.cartMapper = cartMapper;
         this.productService = productService;
         this.inventoryService = inventoryService;
         this.freightPolicy = freightPolicy;
+        this.permissionService = permissionService;
     }
 
     @Transactional
@@ -102,6 +106,28 @@ public class OrderService {
         return order;
     }
 
+    public OrderRecord getForUser(long userId, String orderNo) {
+        OrderRecord order = get(orderNo);
+        if (order.getUserId() == null || order.getUserId() != userId) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return order;
+    }
+
+    public OrderRecord getForAdmin(long operatorUserId, String orderNo) {
+        OrderRecord order = get(orderNo);
+        permissionService.requireAccess(operatorUserId, "order:read", null, order.getVillageId(), null);
+        return order;
+    }
+    public OrderItemRecord getItem(String orderNo, long orderItemId) {
+        OrderRecord order = get(orderNo);
+        OrderItemRecord item = orderMapper.selectItem(order.getId(), orderItemId);
+        if (item == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "订单明细不属于当前订单");
+        }
+        return item;
+    }
+
     public OrderRecord get(String orderNo) {
         OrderRecord order = orderMapper.selectByOrderNo(orderNo);
         if (order == null) {
@@ -124,6 +150,12 @@ public class OrderService {
     }
 
     @Transactional
+    public void cancelForUser(long userId, String orderNo, String reason) {
+        getForUser(userId, orderNo);
+        cancel(orderNo, reason);
+    }
+
+    @Transactional
     public void cancel(String orderNo, String reason) {
         OrderRecord order = get(orderNo);
         if (orderMapper.markCancelled(orderNo) == 1) {
@@ -139,3 +171,4 @@ public class OrderService {
         }
     }
 }
+

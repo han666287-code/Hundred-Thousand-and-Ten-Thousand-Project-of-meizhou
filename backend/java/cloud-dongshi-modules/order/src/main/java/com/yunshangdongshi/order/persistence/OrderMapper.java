@@ -59,6 +59,11 @@ public interface OrderMapper {
             FROM sales_order_item WHERE order_id = #{orderId} ORDER BY id
             """)
     List<OrderItemRecord> selectItems(@Param("orderId") long orderId);
+    @Select("""
+            SELECT id, order_id, product_id, product_name, sale_price, quantity, subtotal
+            FROM sales_order_item WHERE id = #{itemId} AND order_id = #{orderId}
+            """)
+    OrderItemRecord selectItem(@Param("orderId") long orderId, @Param("itemId") long itemId);
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
@@ -86,12 +91,13 @@ public interface OrderMapper {
 
     @Update("""
             UPDATE sales_order
-            SET refunded_amount = refunded_amount + #{amount},
-                payment_status = CASE
+            SET payment_status = CASE
                     WHEN refunded_amount + #{amount} >= paid_amount THEN 'REFUNDED'
                     ELSE 'PART_REFUNDED'
-                END
+                END,
+                refunded_amount = refunded_amount + #{amount}
             WHERE order_no = #{orderNo}
             """)
     int addRefunded(@Param("orderNo") String orderNo, @Param("amount") BigDecimal amount);
 }
+

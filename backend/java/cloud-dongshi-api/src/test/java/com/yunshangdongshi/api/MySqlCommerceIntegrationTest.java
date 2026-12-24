@@ -1,0 +1,301 @@
+package com.yunshangdongshi.api;
+
+import com.yunshangdongshi.common.error.BusinessException;
+import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.inventory.application.InventoryService;
+import com.yunshangdongshi.order.application.CartService;
+import com.yunshangdongshi.order.application.OrderService;
+import com.yunshangdongshi.order.domain.OrderRecord;
+import com.yunshangdongshi.payment.application.PaymentService;
+import com.yunshangdongshi.product.application.ProductService;
+import com.yunshangdongshi.product.domain.ProductRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@EnabledIfEnvironmentVariable(named = "MYSQL_TEST_URL", matches = ".+")
+@SpringBootTest(properties = {
+        "spring.datasource.url=${MYSQL_TEST_URL}",
+        "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
+        "spring.datasource.username=${MYSQL_TEST_USERNAME}",
+        "spring.datasource.password=${MYSQL_TEST_PASSWORD}",
+        "spring.flyway.enabled=true",
+        "spring.flyway.locations=filesystem:../../../database/migrations",
+        "app.payment.provider=sandbox",
+        "app.security.jwt.secret=0123456789abcdef0123456789abcdef",
+        "app.security.jwt.issuer=test",
+        "app.security.jwt.access-token-ttl=PT15M",
+        "app.security.jwt.refresh-token-ttl=P7D",
+        "app.security.phone.encryption-key-base64=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        "app.security.phone.hmac-key=0123456789abcdef0123456789abcdef"
+})
+class MySqlCommerceIntegrationTest {
+    @Autowired
+    private ProductService productService;
+
+    @Autowired
+    private InventoryService inventoryService;
+
+    @Autowired
+    private CartService cartService;
+
+    @Autowired
+    private OrderService orderService;
+
+    @Autowired
+    private PaymentService paymentService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    private long adminId;
+    private long buyerId;
+    private long villageOne;
+    private long categoryId;
+    private long productA;
+
+    @BeforeEach
+    void setUp() {
+        cleanBusinessTables();
+        adminId = insertUser("USR-MYSQL-ADMIN");
+        grantPlatform(adminId);
+        buyerId = insertUser("USR-MYSQL-BUYER");
+        villageOne = insertVillage("V-MYSQL-ONE", "东石村");
+        categoryId = jdbcTemplate.queryForObject(
+                "SELECT id FROM product_category WHERE category_code = 'AGRI'", Long.class
+        );
+        productA = createAndPublishProduct(villageOne, "平远脐橙", "10.00");
+        inventoryService.adjust(adminId, villageOne, productA, 20, 2, "初始化库存");
+        setFreight("6.00");
+    }
+
+    @Test
+    void partialRefundStatusAndIdempotencyWorkOnMysql() {
+        OrderRecord order = createOrder(2, "mysql-order-refund-1");
+        Map<String, String> payment = paymentService.createPayment(
+                buyerId, order.getOrderNo(), "mysql-pay-refund-1"
+        );
+        paymentService.callback(
+                payment.get("channelTransactionNo") + "|" + payment.get("amount") + "|SUCCESS",
+                "sandbox-valid"
+        );
+
+        paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "mysql-refund-key-1");
+        assertEquals("PART_REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
+        assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+
+        paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "mysql-refund-key-1");
+        assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+        assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+
+        BusinessException keyConflict = assertThrows(BusinessException.class,
+                () -> paymentService.refund(order.getOrderNo(), new BigDecimal("12.00"), "mysql-refund-key-1"));
+        assertEquals(ErrorCode.CONFLICT, keyConflict.errorCode());
+
+        paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "mysql-refund-key-2");
+        assertEquals("REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
+        assertAmount("26.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertEquals(2, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+    }
+
+    @Test
+    void concurrentReservationDoesNotOversellOnMysql() throws Exception {
+        long productB = createAndPublishProduct(villageOne, "并发测试商品", "1.00");
+        jdbcTemplate.update(
+                "INSERT INTO inventory_stock(village_id, product_id, available_quantity) VALUES (?, ?, 5)",
+                villageOne, productB
+        );
+        int attempts = 12;
+        ExecutorService pool = Executors.newFixedThreadPool(attempts);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Boolean>> futures = new ArrayList<>();
+        LocalDateTime expiresAt = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(15);
+        for (int index = 0; index < attempts; index++) {
+            final String orderNo = "ORD-MYSQL-CONC-" + index;
+            futures.add(pool.submit(() -> {
+                start.await();
+                try {
+                    inventoryService.reserve(orderNo, villageOne, productB, 1, expiresAt);
+                    return true;
+                } catch (BusinessException exception) {
+                    assertEquals(ErrorCode.CONFLICT, exception.errorCode());
+                    return false;
+                }
+            }));
+        }
+        start.countDown();
+        int succeeded = 0;
+        for (Future<Boolean> future : futures) {
+            if (future.get(30, TimeUnit.SECONDS)) {
+                succeeded++;
+            }
+        }
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+
+        assertEquals(5, succeeded);
+        assertEquals(0, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productB));
+        assertEquals(5, scalarInt("SELECT reserved_quantity FROM inventory_stock WHERE product_id = ?", productB));
+        assertEquals(5, count("SELECT COUNT(*) FROM inventory_reservation WHERE product_id = ? AND status = 'LOCKED'", productB));
+    }
+
+    @Test
+    void orderCreationRollsBackOnInsufficientStockOnMysql() {
+        cartService.add(buyerId, villageOne, productA, 21);
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> orderService.create(
+                        buyerId, villageOne, "mysql-order-stock-fail",
+                        "张三", "13800000001", "平远县东石镇1号", null
+                ));
+        assertEquals(ErrorCode.CONFLICT, error.errorCode());
+        assertEquals("库存不足", error.getMessage());
+        assertEquals(0, count("SELECT COUNT(*) FROM sales_order"));
+        assertEquals(0, count("SELECT COUNT(*) FROM inventory_reservation"));
+        assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
+        assertEquals(0, scalarInt("SELECT reserved_quantity FROM inventory_stock WHERE product_id = ?", productA));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM shopping_cart_item WHERE user_id = ? AND selected = 1", buyerId
+        ));
+    }
+
+    @Test
+    void negativeInventoryAdjustmentIsRejectedAsBusinessConflict() {
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> inventoryService.adjust(adminId, villageOne, productA, -21, 2, "超扣"));
+        assertEquals(ErrorCode.CONFLICT, error.errorCode());
+        assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
+        assertEquals(1, count("SELECT COUNT(*) FROM inventory_ledger WHERE product_id = ?", productA));
+    }
+
+    private OrderRecord createOrder(int quantity, String idempotencyKey) {
+        cartService.add(buyerId, villageOne, productA, quantity);
+        return orderService.create(
+                buyerId, villageOne, idempotencyKey, "张三", "13800000001", "平远县东石镇1号", null
+        );
+    }
+
+    private long createAndPublishProduct(long villageId, String name, String price) {
+        ProductRecord product = new ProductRecord();
+        product.setVillageId(villageId);
+        product.setCategoryId(categoryId);
+        product.setName(name);
+        product.setOrigin("广东省梅州市平远县");
+        product.setPackageDescription("普通包装");
+        product.setUnit("斤");
+        product.setSalePrice(new BigDecimal(price));
+        ProductRecord created = productService.create(adminId, product);
+        productService.publish(adminId, created.getId());
+        return created.getId();
+    }
+
+    private void setFreight(String amount) {
+        jdbcTemplate.update("""
+                INSERT INTO sys_config(
+                    scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
+                ) VALUES ('PLATFORM', NULL, 'freight.flat_amount', 'NUMBER', ?, 1, 'ACTIVE', ?)
+                """, amount, adminId);
+    }
+
+    private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM logistics_tracking");
+        jdbcTemplate.update("DELETE FROM shipment_package");
+        jdbcTemplate.update("DELETE FROM aftersale_case");
+        jdbcTemplate.update("DELETE FROM refund_order");
+        jdbcTemplate.update("DELETE FROM payment_transaction");
+        jdbcTemplate.update("DELETE FROM payment_plan");
+        jdbcTemplate.update("DELETE FROM order_status_history");
+        jdbcTemplate.update("DELETE FROM sales_order_item");
+        jdbcTemplate.update("DELETE FROM sales_order");
+        jdbcTemplate.update("DELETE FROM shopping_cart_item");
+        jdbcTemplate.update("DELETE FROM inventory_ledger");
+        jdbcTemplate.update("DELETE FROM inventory_reservation");
+        jdbcTemplate.update("DELETE FROM inventory_stock");
+        jdbcTemplate.update("DELETE FROM product_favorite");
+        jdbcTemplate.update("DELETE FROM product");
+        jdbcTemplate.update("DELETE FROM sys_config");
+        jdbcTemplate.update("DELETE FROM org_data_scope");
+        jdbcTemplate.update("DELETE FROM org_user_role");
+        jdbcTemplate.update("DELETE FROM org_role_permission");
+        jdbcTemplate.update("DELETE FROM org_role");
+        jdbcTemplate.update("DELETE FROM identity_user");
+        jdbcTemplate.update("DELETE FROM village");
+    }
+
+    private long insertUser(String userNo) {
+        jdbcTemplate.update("""
+                INSERT INTO identity_user(user_no, nickname, status)
+                VALUES (?, ?, 'ACTIVE')
+                """, userNo, userNo);
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM identity_user WHERE user_no = ?", Long.class, userNo
+        );
+    }
+
+    private long insertVillage(String code, String name) {
+        jdbcTemplate.update("""
+                INSERT INTO village(village_code, village_name, status)
+                VALUES (?, ?, 'ENABLED')
+                """, code, name);
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM village WHERE village_code = ?", Long.class, code
+        );
+    }
+
+    private void grantPlatform(long userId) {
+        jdbcTemplate.update("""
+                INSERT INTO org_role(role_code, role_name, status)
+                VALUES ('MYSQL_TEST_PLATFORM_ROLE', 'MySQL 测试平台角色', 'ACTIVE')
+                """);
+        Long roleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM org_role WHERE role_code = 'MYSQL_TEST_PLATFORM_ROLE'", Long.class
+        );
+        jdbcTemplate.update("""
+                INSERT IGNORE INTO org_role_permission(role_id, permission_id)
+                SELECT ?, id FROM org_permission
+                """, roleId);
+        LocalDateTime effectiveFrom = LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
+        jdbcTemplate.update("""
+                INSERT INTO org_user_role(user_id, role_id, granted_by, effective_from, status)
+                VALUES (?, ?, ?, ?, 'ACTIVE')
+                """, userId, roleId, userId, effectiveFrom);
+        jdbcTemplate.update("""
+                INSERT INTO org_data_scope(
+                    subject_type, subject_id, scope_type, permission_code, effect, effective_from
+                ) VALUES ('USER', ?, 'PLATFORM', NULL, 'ALLOW', ?)
+                """, userId, effectiveFrom);
+    }
+
+    private int scalarInt(String sql, Object... args) {
+        Integer value = jdbcTemplate.queryForObject(sql, Integer.class, args);
+        return value == null ? 0 : value;
+    }
+
+    private long count(String sql, Object... args) {
+        Long value = jdbcTemplate.queryForObject(sql, Long.class, args);
+        return value == null ? 0L : value;
+    }
+
+    private static void assertAmount(String expected, BigDecimal actual) {
+        assertEquals(0, new BigDecimal(expected).compareTo(actual),
+                () -> "expected " + expected + " but was " + actual);
+    }
+}

@@ -14,7 +14,10 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/orders")
 public class OrderController {
     private final OrderService service;
-    public OrderController(OrderService service) { this.service = service; }
+
+    public OrderController(OrderService service) {
+        this.service = service;
+    }
 
     @PostMapping
     public ApiResponse<OrderRecord> create(
@@ -29,8 +32,11 @@ public class OrderController {
     }
 
     @GetMapping("/{orderNo}")
-    public ApiResponse<OrderRecord> get(@PathVariable String orderNo) {
-        return ApiResponse.success(service.get(orderNo), RequestContext.currentRequestId());
+    public ApiResponse<OrderRecord> get(Authentication auth, @PathVariable String orderNo) {
+        return ApiResponse.success(
+                service.getForUser(Long.parseLong(auth.getName()), orderNo),
+                RequestContext.currentRequestId()
+        );
     }
 
     @GetMapping
@@ -46,7 +52,7 @@ public class OrderController {
 
     @PostMapping("/{orderNo}/cancel")
     public ApiResponse<Void> cancel(Authentication auth, @PathVariable String orderNo) {
-        service.cancel(orderNo, "用户取消");
+        service.cancelForUser(Long.parseLong(auth.getName()), orderNo, "用户取消");
         return ApiResponse.success(null, RequestContext.currentRequestId());
     }
 
@@ -56,5 +62,6 @@ public class OrderController {
             @NotBlank String receiverMobile,
             @NotBlank String receiverAddress,
             String remark
-    ) {}
+    ) {
+    }
 }

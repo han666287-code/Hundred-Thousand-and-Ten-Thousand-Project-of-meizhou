@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.2.0
+  version: 0.3.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -250,6 +250,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/EmptyResponse"
 
+  /admin/orders/{orderNo}:
+    get:
+      operationId: getOrderForAdmin
+      summary: 管理端按订单号查询订单（需 order:read 与数据范围）
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 订单详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
   /payments/create:
     post:
       operationId: createPayment
@@ -264,7 +277,7 @@ paths:
               $ref: "#/components/schemas/PaymentCreateRequest"
       responses:
         "200":
-          description: 支付创建结果；首次返回支付渠道参数，幂等重放返回已有计划编号和状态
+          description: 支付创建结果；首次与幂等重放统一返回 paymentPlanNo、channelTransactionNo、amount、status
           content:
             application/json:
               schema:
@@ -655,13 +668,13 @@ components:
           type: string
         status:
           type: string
-          description: 幂等重放时返回已有支付计划状态
+          description: 支付计划状态；首次与幂等重放均返回
         channelTransactionNo:
           type: string
-          description: 首次创建时返回
+          description: 支付渠道交易号；首次与幂等重放均返回
         amount:
           type: string
-          description: 首次创建时返回的金额字符串
+          description: 支付渠道交易号；首次与幂等重放均返回的金额字符串
     PaymentCreateResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"
@@ -735,4 +748,5 @@ components:
             data:
               type: string
               description: 包裹编号
+
 

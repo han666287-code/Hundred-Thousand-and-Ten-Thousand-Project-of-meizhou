@@ -39,6 +39,9 @@ public class InventoryService {
         if (before != null && before.getVillageId() != villageId) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
+        if (beforeQuantity + quantity < 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "库存不能为负数");
+        }
         mapper.addStock(villageId, productId, quantity, warning);
         InventoryStock after = mapper.selectForUpdate(productId);
         if (after == null || after.getAvailableQuantity() < 0) {
@@ -99,3 +102,4 @@ public class InventoryService {
         }
     }
 }
+

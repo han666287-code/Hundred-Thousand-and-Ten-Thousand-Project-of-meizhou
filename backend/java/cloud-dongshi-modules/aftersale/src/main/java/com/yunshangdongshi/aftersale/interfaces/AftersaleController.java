@@ -13,7 +13,10 @@ import java.math.BigDecimal;
 @RequestMapping("/api/v1/aftersales")
 public class AftersaleController {
     private final AftersaleService service;
-    public AftersaleController(AftersaleService service) { this.service = service; }
+
+    public AftersaleController(AftersaleService service) {
+        this.service = service;
+    }
 
     @PostMapping
     public ApiResponse<AftersaleRecord> create(Authentication auth, @RequestBody CreateRequest request) {
@@ -25,11 +28,14 @@ public class AftersaleController {
 
     @PostMapping("/{no}/refund")
     public ApiResponse<Void> refund(
+            Authentication auth,
             @PathVariable String no,
             @RequestHeader("Idempotency-Key") String key,
             @RequestBody RefundRequest request
     ) {
-        service.processRefund(no, request.amount(), key);
+        service.processRefund(
+                Long.parseLong(auth.getName()), no, request.amount(), key
+        );
         return ApiResponse.success(null, RequestContext.currentRequestId());
     }
 

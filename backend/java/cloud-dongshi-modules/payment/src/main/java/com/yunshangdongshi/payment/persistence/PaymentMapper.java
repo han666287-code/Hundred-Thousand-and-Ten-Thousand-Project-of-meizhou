@@ -40,6 +40,13 @@ public interface PaymentMapper {
     String selectPlanByChannel(@Param("channelNo") String channelNo);
 
     @Select("""
+            SELECT channel_transaction_no FROM payment_transaction
+            WHERE payment_plan_no = #{planNo}
+            ORDER BY id DESC LIMIT 1
+            """)
+    String selectChannelTransactionNo(@Param("planNo") String planNo);
+
+    @Select("""
             SELECT id, payment_plan_no, order_no, user_id, village_id, amount, channel, status
             FROM payment_plan WHERE order_no = #{orderNo}
             ORDER BY id DESC LIMIT 1
@@ -72,6 +79,12 @@ public interface PaymentMapper {
             """)
     BigDecimal totalRefunded(@Param("orderNo") String orderNo);
 
+    @Select("""
+            SELECT refund_no, order_no, payment_plan_no, amount, status, idempotency_key
+            FROM refund_order WHERE idempotency_key = #{key}
+            """)
+    RefundRecord selectRefundByIdempotency(@Param("key") String key);
+
     @Insert("""
             INSERT INTO refund_order(
                 refund_no, order_no, payment_plan_no, amount, status, idempotency_key
@@ -80,4 +93,29 @@ public interface PaymentMapper {
     int insertRefund(@Param("refundNo") String refundNo, @Param("orderNo") String orderNo,
                      @Param("planNo") String planNo, @Param("amount") BigDecimal amount,
                      @Param("key") String key);
+
+    class RefundRecord {
+        private Long id;
+        private String refundNo;
+        private String orderNo;
+        private String paymentPlanNo;
+        private BigDecimal amount;
+        private String status;
+        private String idempotencyKey;
+
+        public Long getId() { return id; }
+        public void setId(Long id) { this.id = id; }
+        public String getRefundNo() { return refundNo; }
+        public void setRefundNo(String refundNo) { this.refundNo = refundNo; }
+        public String getOrderNo() { return orderNo; }
+        public void setOrderNo(String orderNo) { this.orderNo = orderNo; }
+        public String getPaymentPlanNo() { return paymentPlanNo; }
+        public void setPaymentPlanNo(String paymentPlanNo) { this.paymentPlanNo = paymentPlanNo; }
+        public BigDecimal getAmount() { return amount; }
+        public void setAmount(BigDecimal amount) { this.amount = amount; }
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
+        public String getIdempotencyKey() { return idempotencyKey; }
+        public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+    }
 }

@@ -29,7 +29,16 @@ public class PaymentService {
     public Map<String, String> createPayment(long userId, String orderNo, String idempotencyKey) {
         PaymentPlanRecord existingPlan = mapper.selectPlanByIdempotency(userId, idempotencyKey);
         if (existingPlan != null) {
-            return Map.of("paymentPlanNo", existingPlan.paymentPlanNo(), "status", existingPlan.status());
+            if (!existingPlan.orderNo().equals(orderNo)) {
+                throw new BusinessException(ErrorCode.CONFLICT, "幂等键已用于其他订单");
+            }
+            String existingChannelNo = mapper.selectChannelTransactionNo(existingPlan.paymentPlanNo());
+            return Map.of(
+                    "paymentPlanNo", existingPlan.paymentPlanNo(),
+                    "channelTransactionNo", existingChannelNo == null ? "" : existingChannelNo,
+                    "amount", existingPlan.amount().toPlainString(),
+                    "status", existingPlan.status()
+            );
         }
         OrderRecord order = orderService.get(orderNo);
         if (order.getUserId() != userId || !"UNPAID".equals(order.getPaymentStatus())) {
@@ -44,7 +53,8 @@ public class PaymentService {
         return Map.of(
                 "paymentPlanNo", planNo,
                 "channelTransactionNo", created.channelTransactionNo(),
-                "amount", order.getPayAmount().toPlainString()
+                "amount", order.getPayAmount().toPlainString(),
+                "status", "PENDING"
         );
     }
 
@@ -74,9 +84,17 @@ public class PaymentService {
 
     @Transactional
     public void refund(String orderNo, BigDecimal amount, String idempotencyKey) {
+        PaymentMapper.RefundRecord existing = mapper.selectRefundByIdempotency(idempotencyKey);
+        if (existing != null) {
+            if (!orderNo.equals(existing.getOrderNo()) || existing.getAmount().compareTo(amount) != 0) {
+                throw new BusinessException(ErrorCode.CONFLICT, "幂等键已用于其他退款请求");
+            }
+            return;
+        }
         OrderRecord order = orderService.get(orderNo);
         BigDecimal refunded = mapper.totalRefunded(orderNo);
-        if (amount.signum() <= 0 || refunded.add(amount).compareTo(order.getPaidAmount()) > 0) {
+        if (amount == null || amount.signum() <= 0
+                || refunded.add(amount).compareTo(order.getPaidAmount()) > 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "退款金额超过可退金额");
         }
         PaymentPlanRecord plan = mapper.selectLatestPlan(orderNo);
@@ -86,5 +104,13 @@ public class PaymentService {
         }
         mapper.insertRefund("RFD-" + UUID.randomUUID(), orderNo, plan.paymentPlanNo(), amount, idempotencyKey);
         orderService.addRefundedAmount(orderNo, amount);
+    }
+
+    public boolean matchesProcessedRefund(String orderNo, BigDecimal amount, String idempotencyKey) {
+        PaymentMapper.RefundRecord existing = mapper.selectRefundByIdempotency(idempotencyKey);
+        return existing != null
+                && orderNo.equals(existing.getOrderNo())
+                && existing.getAmount().compareTo(amount) == 0
+                && "SUCCESS".equals(existing.getStatus());
     }
 }
