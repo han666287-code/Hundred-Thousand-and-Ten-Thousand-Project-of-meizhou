@@ -1,0 +1,97 @@
+package com.yunshangdongshi.order.persistence;
+
+import com.yunshangdongshi.order.domain.OrderItemRecord;
+import com.yunshangdongshi.order.domain.OrderRecord;
+import org.apache.ibatis.annotations.*;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+public interface OrderMapper {
+    @Insert("""
+            INSERT INTO sales_order(
+                order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                order_status, payment_status, delivery_status, receiver_name, receiver_mobile,
+                receiver_address, buyer_remark, idempotency_key
+            ) VALUES (
+                #{orderNo}, #{userId}, #{villageId}, #{totalAmount}, #{freightAmount}, #{payAmount},
+                'PENDING_PAYMENT', 'UNPAID', 'NOT_SHIPPED', #{receiverName}, #{receiverMobile},
+                #{receiverAddress}, #{buyerRemark}, #{idempotencyKey}
+            )
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insert(OrderRecord order);
+
+    @Insert("""
+            INSERT INTO sales_order_item(
+                order_id, product_id, product_name, sale_price, quantity, subtotal
+            ) VALUES (#{orderId}, #{productId}, #{productName}, #{salePrice}, #{quantity}, #{subtotal})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertItem(OrderItemRecord item);
+
+    @Insert("""
+            INSERT INTO order_status_history(order_id, to_status, event_type, business_no, operator_user_id, reason)
+            VALUES (#{orderId}, #{status}, #{eventType}, #{businessNo}, #{operatorId}, #{reason})
+            """)
+    int history(@Param("orderId") long orderId, @Param("status") String status,
+                @Param("eventType") String eventType, @Param("businessNo") String businessNo,
+                @Param("operatorId") Long operatorId, @Param("reason") String reason);
+
+    @Select("""
+            SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                   paid_amount, refunded_amount, order_status, payment_status, delivery_status,
+                   receiver_name, receiver_mobile, receiver_address, buyer_remark
+            FROM sales_order WHERE order_no = #{orderNo}
+            """)
+    OrderRecord selectByOrderNo(@Param("orderNo") String orderNo);
+
+    @Select("""
+            SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                   paid_amount, refunded_amount, order_status, payment_status, delivery_status,
+                   receiver_name, receiver_mobile, receiver_address, buyer_remark
+            FROM sales_order WHERE user_id = #{userId} AND idempotency_key = #{idempotencyKey}
+            """)
+    OrderRecord selectByIdempotency(@Param("userId") long userId, @Param("idempotencyKey") String key);
+
+    @Select("""
+            SELECT id, order_id, product_id, product_name, sale_price, quantity, subtotal
+            FROM sales_order_item WHERE order_id = #{orderId} ORDER BY id
+            """)
+    List<OrderItemRecord> selectItems(@Param("orderId") long orderId);
+
+    @Select("""
+            SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                   paid_amount, refunded_amount, order_status, payment_status, delivery_status,
+                   receiver_name, receiver_mobile, receiver_address, buyer_remark
+            FROM sales_order WHERE user_id = #{userId}
+            ORDER BY id DESC LIMIT #{limit}
+            """)
+    List<OrderRecord> selectUserOrders(@Param("userId") long userId, @Param("limit") int limit);
+
+    @Update("""
+            UPDATE sales_order
+            SET order_status = 'PAID', payment_status = 'PAID', paid_amount = #{amount},
+                paid_at = CURRENT_TIMESTAMP
+            WHERE order_no = #{orderNo} AND payment_status = 'UNPAID'
+            """)
+    int markPaid(@Param("orderNo") String orderNo, @Param("amount") BigDecimal amount);
+
+    @Update("""
+            UPDATE sales_order
+            SET order_status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP
+            WHERE order_no = #{orderNo} AND order_status = 'PENDING_PAYMENT'
+            """)
+    int markCancelled(@Param("orderNo") String orderNo);
+
+    @Update("""
+            UPDATE sales_order
+            SET refunded_amount = refunded_amount + #{amount},
+                payment_status = CASE
+                    WHEN refunded_amount + #{amount} >= paid_amount THEN 'REFUNDED'
+                    ELSE 'PART_REFUNDED'
+                END
+            WHERE order_no = #{orderNo}
+            """)
+    int addRefunded(@Param("orderNo") String orderNo, @Param("amount") BigDecimal amount);
+}

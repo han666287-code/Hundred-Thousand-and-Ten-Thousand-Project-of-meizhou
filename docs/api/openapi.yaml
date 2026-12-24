@@ -1,8 +1,10 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.1.0
-  description: P1 系统健康接口契约；业务接口从 P2 开始追加。
+  version: 0.2.0
+  description: >-
+    P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
+    真实支付未启用，支付回调仅接受 Sandbox 测试签名。
 servers:
   - url: /api/v1
 paths:
@@ -20,25 +22,717 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthResponse"
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/HealthData"
+
+  /products:
+    get:
+      operationId: listOnSaleProducts
+      summary: 按村庄查询在售商品
+      parameters:
+        - name: villageId
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 在售商品列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductListResponse"
+    post:
+      operationId: createProduct
+      summary: 创建草稿商品（需 product:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductCreateRequest"
+      responses:
+        "200":
+          description: 草稿商品创建结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
+
+  /products/{productId}/publish:
+    post:
+      operationId: publishProduct
+      summary: 发布商品（需 product:manage）
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: 发布成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /products/{productId}/favorite:
+    post:
+      operationId: favoriteProduct
+      summary: 收藏在售商品
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: 收藏成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /inventory:
+    get:
+      operationId: listInventory
+      summary: 查询库存（需 inventory:read，按数据范围过滤）
+      parameters:
+        - name: villageId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 库存列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryListResponse"
+
+  /inventory/adjust:
+    post:
+      operationId: adjustInventory
+      summary: 手工调整库存并写入库存流水（需 inventory:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InventoryAdjustRequest"
+      responses:
+        "200":
+          description: 调整成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /cart:
+    get:
+      operationId: listCart
+      summary: 查询用户当前村庄购物车
+      parameters:
+        - name: villageId
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 购物车列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CartListResponse"
+    post:
+      operationId: addCartItem
+      summary: 添加同村在售商品到购物车
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CartAddRequest"
+      responses:
+        "200":
+          description: 添加成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /cart/{itemId}:
+    delete:
+      operationId: deleteCartItem
+      summary: 删除本人购物车条目
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /orders:
+    post:
+      operationId: createOrder
+      summary: 同村购物车结算并预占库存
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderCreateRequest"
+      responses:
+        "200":
+          description: 订单创建或幂等重放结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+    get:
+      operationId: listUserOrders
+      summary: 查询当前用户订单
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: 订单列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderListResponse"
+
+  /orders/{orderNo}:
+    get:
+      operationId: getOrder
+      summary: 按订单号查询订单
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 订单详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /orders/{orderNo}/cancel:
+    post:
+      operationId: cancelOrder
+      summary: 取消待支付订单（仅 PENDING_PAYMENT 可取消）
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 取消成功或订单已非待支付
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /payments/create:
+    post:
+      operationId: createPayment
+      summary: 为待支付订单创建支付计划和渠道交易
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentCreateRequest"
+      responses:
+        "200":
+          description: 支付创建结果；首次返回支付渠道参数，幂等重放返回已有计划编号和状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentCreateResponse"
+
+  /payments/callback:
+    post:
+      operationId: paymentCallback
+      summary: 支付渠道回调（当前仅 Sandbox 测试签名）
+      parameters:
+        - name: X-Sandbox-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Sandbox 测试签名为 sandbox-valid
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+              description: "Sandbox 回调格式：channelTransactionNo|amount|SUCCESS"
+      responses:
+        "200":
+          description: 回调已处理或幂等忽略
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /aftersales:
+    post:
+      operationId: createAftersale
+      summary: 为本人订单明细创建商品子售后单
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AftersaleCreateRequest"
+      responses:
+        "200":
+          description: 售后单创建结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AftersaleResponse"
+
+  /aftersales/{no}/refund:
+    post:
+      operationId: refundAftersale
+      summary: 执行售后退款并更新售后状态
+      parameters:
+        - name: no
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AftersaleRefundRequest"
+      responses:
+        "200":
+          description: 售后退款处理结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /packages:
+    post:
+      operationId: createPackage
+      summary: 创建订单包裹
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PackageCreateRequest"
+      responses:
+        "200":
+          description: 包裹编号
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PackageCreateResponse"
+
 components:
+  parameters:
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    OrderNo:
+      name: orderNo
+      in: path
+      required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 100
   schemas:
-    HealthResponse:
+    ApiResponse:
       type: object
-      required: [code, message, data, requestId]
+      required: [code, message, requestId]
       properties:
         code:
           type: string
-          const: SUCCESS
         message:
           type: string
-          const: success
-        data:
-          type: object
-          required: [status]
-          properties:
-            status:
-              type: string
-              const: UP
+        data: {}
         requestId:
           type: string
+    EmptyResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: "null"
+    HealthData:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: UP
+    Product:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        productNo:
+          type: string
+        villageId:
+          type: integer
+          format: int64
+        categoryId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        subtitle:
+          type: [string, "null"]
+        description:
+          type: [string, "null"]
+        origin:
+          type: string
+        packageDescription:
+          type: [string, "null"]
+        salePrice:
+          type: number
+        unit:
+          type: string
+        stockQuantity:
+          type: integer
+        status:
+          type: string
+    ProductCreateRequest:
+      type: object
+      required:
+        - villageId
+        - categoryId
+        - name
+        - origin
+        - salePrice
+        - unit
+        - stockQuantity
+      properties:
+        villageId:
+          type: integer
+          format: int64
+        categoryId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        subtitle:
+          type: [string, "null"]
+        description:
+          type: [string, "null"]
+        origin:
+          type: string
+        packageDescription:
+          type: [string, "null"]
+        salePrice:
+          type: number
+          minimum: 0.01
+        unit:
+          type: string
+        stockQuantity:
+          type: integer
+        purchaseLimit:
+          type: [integer, "null"]
+    ProductResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/Product"
+    ProductListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/Product"
+    InventoryStock:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        villageId:
+          type: integer
+          format: int64
+        productId:
+          type: integer
+          format: int64
+        availableQuantity:
+          type: integer
+        reservedQuantity:
+          type: integer
+        soldQuantity:
+          type: integer
+        warningThreshold:
+          type: [integer, "null"]
+        version:
+          type: integer
+    InventoryInventoryListResponsePlaceholder: {}
+    InventoryListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/InventoryStock"
+    InventoryAdjustRequest:
+      type: object
+      required: [villageId, productId, quantity]
+      properties:
+        villageId:
+          type: integer
+          format: int64
+        productId:
+          type: integer
+          format: int64
+        quantity:
+          type: integer
+          description: 不能为 0；负数扣减时不得使可用库存小于 0
+        warningThreshold:
+          type: [integer, "null"]
+        reason:
+          type: [string, "null"]
+    CartItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        villageId:
+          type: integer
+          format: int64
+        productId:
+          type: integer
+          format: int64
+        quantity:
+          type: integer
+        selected:
+          type: boolean
+    CartAddRequest:
+      type: object
+      required: [villageId, productId, quantity]
+      properties:
+        villageId:
+          type: integer
+          format: int64
+        productId:
+          type: integer
+          format: int64
+        quantity:
+          type: integer
+          minimum: 1
+    CartListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/CartItem"
+    Order:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        orderNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        villageId:
+          type: integer
+          format: int64
+        totalAmount:
+          type: number
+        freightAmount:
+          type: number
+        payAmount:
+          type: number
+        paidAmount:
+          type: number
+        refundedAmount:
+          type: number
+        orderStatus:
+          type: string
+        paymentStatus:
+          type: string
+        deliveryStatus:
+          type: string
+        idempotencyKey:
+          type: string
+    OrderCreateRequest:
+      type: object
+      required: [villageId, receiverName, receiverMobile, receiverAddress]
+      properties:
+        villageId:
+          type: integer
+          format: int64
+        receiverName:
+          type: string
+        receiverMobile:
+          type: string
+        receiverAddress:
+          type: string
+        remark:
+          type: [string, "null"]
+    OrderResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/Order"
+    OrderListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/Order"
+    PaymentCreateRequest:
+      type: object
+      required: [orderNo]
+      properties:
+        orderNo:
+          type: string
+    PaymentCreateData:
+      type: object
+      properties:
+        paymentPlanNo:
+          type: string
+        status:
+          type: string
+          description: 幂等重放时返回已有支付计划状态
+        channelTransactionNo:
+          type: string
+          description: 首次创建时返回
+        amount:
+          type: string
+          description: 首次创建时返回的金额字符串
+    PaymentCreateResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentCreateData"
+    Aftersale:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        aftersaleNo:
+          type: string
+        orderNo:
+          type: string
+        orderItemId:
+          type: integer
+          format: int64
+        aftersaleType:
+          type: string
+          enum: [RETURN_REFUND, EXCHANGE, REISSUE, COMPENSATION]
+        reason:
+          type: string
+        status:
+          type: string
+    AftersaleCreateRequest:
+      type: object
+      required: [orderNo, orderItemId, type, reason]
+      properties:
+        orderNo:
+          type: string
+        orderItemId:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum: [RETURN_REFUND, EXCHANGE, REISSUE, COMPENSATION]
+        reason:
+          type: string
+    AftersaleResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/Aftersale"
+    AftersaleRefundRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: number
+          exclusiveMinimum: 0
+    PackageCreateRequest:
+      type: object
+      required: [orderNo, carrierCode, trackingNo]
+      properties:
+        orderNo:
+          type: string
+        carrierCode:
+          type: string
+        trackingNo:
+          type: string
+    PackageCreateResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: string
+              description: 包裹编号
+

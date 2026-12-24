@@ -1,6 +1,9 @@
 {
   "pages": [
-    "pages/bootstrap/index"
+    "pages/bootstrap/index",
+    "pages/catalog/index",
+    "pages/cart/index",
+    "pages/orders/index"
   ],
   "window": {
     "navigationBarTitleText": "云上东石",

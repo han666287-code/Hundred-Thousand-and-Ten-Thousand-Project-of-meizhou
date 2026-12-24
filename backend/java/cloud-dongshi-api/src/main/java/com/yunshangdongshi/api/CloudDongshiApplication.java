@@ -14,7 +14,13 @@ import org.mybatis.spring.annotation.MapperScan;
         "com.yunshangdongshi.organization.persistence",
         "com.yunshangdongshi.village.persistence",
         "com.yunshangdongshi.system.persistence",
-        "com.yunshangdongshi.audit.persistence"
+        "com.yunshangdongshi.audit.persistence",
+        "com.yunshangdongshi.product.persistence",
+        "com.yunshangdongshi.inventory.persistence",
+        "com.yunshangdongshi.order.persistence",
+        "com.yunshangdongshi.payment.persistence",
+        "com.yunshangdongshi.aftersale.persistence",
+        "com.yunshangdongshi.logistics.persistence"
 })
 public class CloudDongshiApplication {
     public static void main(String[] args) {

@@ -20,6 +20,14 @@ const router = createRouter({
           component: () => import('../../views/ManagementHomeView.vue'),
           props: { title: '平台管理工作台' },
         },
+        {
+          path: 'products',
+          component: () => import('../../views/ProductAdminView.vue'),
+        },
+        {
+          path: 'orders',
+          component: () => import('../../views/OrderAdminView.vue'),
+        },
       ],
     },
     {
@@ -31,6 +39,14 @@ const router = createRouter({
           path: '',
           component: () => import('../../views/ManagementHomeView.vue'),
           props: { title: '村级管理工作台' },
+        },
+        {
+          path: 'products',
+          component: () => import('../../views/ProductAdminView.vue'),
+        },
+        {
+          path: 'orders',
+          component: () => import('../../views/OrderAdminView.vue'),
         },
       ],
     },

@@ -1,0 +1,4 @@
+.page { padding: 24rpx; }
+.item { padding: 24rpx 0; border-bottom: 1rpx solid #e4e7ed; }
+.name { font-weight: 600; margin-bottom: 8rpx; }
+.error { color: #f56c6c; }

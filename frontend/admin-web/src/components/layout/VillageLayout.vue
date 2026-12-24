@@ -5,5 +5,7 @@ import ManagementShell from './ManagementShell.vue'
 <template>
   <ManagementShell title="村级管理工作台">
     <el-menu-item index="/village">工作台</el-menu-item>
+    <el-menu-item index="/village/products">商品管理</el-menu-item>
+    <el-menu-item index="/village/orders">订单管理</el-menu-item>
   </ManagementShell>
 </template>

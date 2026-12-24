@@ -48,6 +48,36 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-product</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-inventory</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-order</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-payment</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-aftersale</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-logistics</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>

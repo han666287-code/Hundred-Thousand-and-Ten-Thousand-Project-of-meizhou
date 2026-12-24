@@ -16,5 +16,11 @@
         <module>village</module>
         <module>system</module>
         <module>audit</module>
+        <module>product</module>
+        <module>inventory</module>
+        <module>order</module>
+        <module>payment</module>
+        <module>aftersale</module>
+        <module>logistics</module>
     </modules>
 </project>

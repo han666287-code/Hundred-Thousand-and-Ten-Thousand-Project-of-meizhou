@@ -1,0 +1,101 @@
+package com.yunshangdongshi.inventory.application;
+
+import com.yunshangdongshi.common.error.BusinessException;
+import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.inventory.domain.InventoryStock;
+import com.yunshangdongshi.inventory.persistence.InventoryMapper;
+import com.yunshangdongshi.organization.application.PermissionService;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class InventoryService {
+    private final InventoryMapper mapper;
+    private final PermissionService permissionService;
+
+    public InventoryService(InventoryMapper mapper, PermissionService permissionService) {
+        this.mapper = mapper;
+        this.permissionService = permissionService;
+    }
+
+    public List<InventoryStock> list(long userId, Long villageId) {
+        permissionService.requireAccess(userId, "inventory:read", null, villageId, null);
+        return mapper.list(villageId);
+    }
+
+    @Transactional
+    public void adjust(long userId, long villageId, long productId, int quantity, Integer warning, String reason) {
+        permissionService.requireAccess(userId, "inventory:manage", null, villageId, null);
+        if (quantity == 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "库存调整量不能为 0");
+        }
+        InventoryStock before = mapper.selectForUpdate(productId);
+        int beforeQuantity = before == null ? 0 : before.getAvailableQuantity();
+        if (before != null && before.getVillageId() != villageId) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        mapper.addStock(villageId, productId, quantity, warning);
+        InventoryStock after = mapper.selectForUpdate(productId);
+        if (after == null || after.getAvailableQuantity() < 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "库存不能为负数");
+        }
+        mapper.insertLedger(
+                villageId, productId, "ADJUST", "ADJ-" + UUID.randomUUID(), "ADJUST",
+                quantity, beforeQuantity, after.getAvailableQuantity(), userId, reason
+        );
+    }
+
+    @Transactional
+    public void reserve(String orderNo, long villageId, long productId, int quantity, LocalDateTime expiresAt) {
+        if (mapper.reserveAtomic(productId, villageId, quantity) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "库存不足");
+        }
+        InventoryStock after = mapper.selectForUpdate(productId);
+        mapper.insertReservation(
+                "RES-" + UUID.randomUUID(), orderNo, villageId, productId, quantity, expiresAt
+        );
+        mapper.insertLedger(
+                villageId, productId, "ORDER", orderNo, "RESERVE",
+                -quantity, after.getAvailableQuantity() + quantity, after.getAvailableQuantity(),
+                null, "订单库存预占"
+        );
+    }
+
+    @Transactional
+    public void confirmOrder(String orderNo) {
+        for (var reservation : mapper.reservationsForUpdate(orderNo)) {
+            if (!"LOCKED".equals(reservation.getStatus())) {
+                continue;
+            }
+            if (mapper.confirm(reservation.getProductId(), reservation.getQuantity()) != 1) {
+                throw new BusinessException(ErrorCode.CONFLICT, "库存确认失败");
+            }
+            mapper.transitionReservation(reservation.getId(), "LOCKED", "CONFIRMED");
+        }
+    }
+
+    @Transactional
+    public void releaseOrder(String orderNo, String reason) {
+        for (var reservation : mapper.reservationsForUpdate(orderNo)) {
+            if (!"LOCKED".equals(reservation.getStatus())) {
+                continue;
+            }
+            if (mapper.release(reservation.getProductId(), reservation.getQuantity()) != 1) {
+                throw new BusinessException(ErrorCode.CONFLICT, "库存释放失败");
+            }
+            mapper.transitionReservation(reservation.getId(), "LOCKED", "RELEASED");
+            InventoryStock after = mapper.selectForUpdate(reservation.getProductId());
+            mapper.insertLedger(
+                    reservation.getVillageId(), reservation.getProductId(), "ORDER", orderNo,
+                    "RELEASE", reservation.getQuantity(),
+                    after.getAvailableQuantity() - reservation.getQuantity(),
+                    after.getAvailableQuantity(), null, reason
+            );
+        }
+    }
+}

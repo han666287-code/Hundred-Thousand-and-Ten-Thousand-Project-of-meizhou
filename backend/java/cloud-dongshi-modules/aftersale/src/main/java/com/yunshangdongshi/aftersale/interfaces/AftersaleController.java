@@ -1,0 +1,38 @@
+package com.yunshangdongshi.aftersale.interfaces;
+
+import com.yunshangdongshi.aftersale.application.AftersaleService;
+import com.yunshangdongshi.aftersale.domain.AftersaleRecord;
+import com.yunshangdongshi.common.api.ApiResponse;
+import com.yunshangdongshi.common.request.RequestContext;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+
+@RestController
+@RequestMapping("/api/v1/aftersales")
+public class AftersaleController {
+    private final AftersaleService service;
+    public AftersaleController(AftersaleService service) { this.service = service; }
+
+    @PostMapping
+    public ApiResponse<AftersaleRecord> create(Authentication auth, @RequestBody CreateRequest request) {
+        return ApiResponse.success(service.create(
+                Long.parseLong(auth.getName()), request.orderNo(), request.orderItemId(),
+                request.type(), request.reason()
+        ), RequestContext.currentRequestId());
+    }
+
+    @PostMapping("/{no}/refund")
+    public ApiResponse<Void> refund(
+            @PathVariable String no,
+            @RequestHeader("Idempotency-Key") String key,
+            @RequestBody RefundRequest request
+    ) {
+        service.processRefund(no, request.amount(), key);
+        return ApiResponse.success(null, RequestContext.currentRequestId());
+    }
+
+    public record CreateRequest(String orderNo, long orderItemId, String type, String reason) {}
+    public record RefundRequest(BigDecimal amount) {}
+}
