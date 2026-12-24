@@ -1,8 +1,9 @@
 .bootstrap {
   display: flex;
   min-height: 100vh;
+  padding: 64rpx 40rpx;
+  box-sizing: border-box;
   align-items: center;
-  justify-content: center;
   flex-direction: column;
 }
 
@@ -15,4 +16,42 @@
   margin-top: 20rpx;
   color: #909399;
   font-size: 28rpx;
+}
+
+.actions {
+  width: 100%;
+  margin-top: 56rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.primary-button {
+  width: 100%;
+}
+
+.dev-login {
+  width: 100%;
+  margin-top: 48rpx;
+  padding-top: 32rpx;
+  border-top: 1rpx solid #e4e7ed;
+}
+
+.dev-title {
+  margin-bottom: 20rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.input {
+  margin-bottom: 20rpx;
+  padding: 20rpx 24rpx;
+  border: 1rpx solid #dcdfe6;
+  border-radius: 8rpx;
+}
+
+.error {
+  margin-top: 20rpx;
+  color: #f56c6c;
+  font-size: 26rpx;
 }

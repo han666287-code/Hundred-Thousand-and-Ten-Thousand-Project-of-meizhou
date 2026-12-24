@@ -8,6 +8,8 @@
     "es6": true,
     "minified": true,
     "postcss": true,
-    "typescript": true
+    "typescript": true,
+    "urlCheck": false
   }
 }
+

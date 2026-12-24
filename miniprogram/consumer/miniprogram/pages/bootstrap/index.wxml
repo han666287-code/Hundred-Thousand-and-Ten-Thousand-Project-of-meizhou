@@ -1,4 +1,18 @@
 <view class="bootstrap">
   <view class="title">云上东石</view>
-  <view class="subtitle">P1 工程基线已就绪</view>
+  <view class="subtitle">消费者小程序</view>
+
+  <view class="actions">
+    <button class="primary-button" type="primary" bindtap="openCatalog">进入商城</button>
+    <button bindtap="openCart">查看购物车</button>
+    <button bindtap="openOrders">查看订单</button>
+  </view>
+
+  <view wx:if="{{devMode}}" class="dev-login">
+    <view class="dev-title">开发预览登录</view>
+    <input class="input" placeholder="管理员账号" value="{{username}}" bindinput="onUsernameInput" />
+    <input class="input" placeholder="管理员密码" password value="{{password}}" bindinput="onPasswordInput" />
+    <button class="primary-button" type="primary" loading="{{loggingIn}}" bindtap="previewLogin">开发预览登录</button>
+    <view wx:if="{{loginError}}" class="error">{{loginError}}</view>
+  </view>
 </view>
