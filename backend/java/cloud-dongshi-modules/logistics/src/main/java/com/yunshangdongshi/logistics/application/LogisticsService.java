@@ -32,6 +32,7 @@ public class LogisticsService {
         this.permissionService = permissionService;
     }
 
+    @Transactional
     public String createPackage(long userId, String orderNo, String carrierCode, String trackingNo) {
         OrderRecord order = orderService.get(orderNo);
         permissionService.requireAccess(userId, "logistics:manage", null, order.getVillageId(), null);
@@ -40,6 +41,7 @@ public class LogisticsService {
         }
         String packageNo = "PKG-" + UUID.randomUUID();
         mapper.insert(packageNo, orderNo, carrierCode, trackingNo);
+        orderService.markShipped(orderNo);
         return packageNo;
     }
 
@@ -94,3 +96,4 @@ public class LogisticsService {
     public record TrackingView(String status, String summary, LocalDateTime queriedAt) {
     }
 }
+

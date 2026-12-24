@@ -4,6 +4,8 @@ interface Order {
   orderNo: string
   payAmount: string
   orderStatus: string
+  paymentStatus: string
+  deliveryStatus: string
 }
 
 Page({
@@ -20,5 +22,14 @@ Page({
   },
   openAftersale(event: { currentTarget: { dataset: { orderNo: string } } }) {
     wx.navigateTo({ url: `/pages/aftersales/index?orderNo=${event.currentTarget.dataset.orderNo}` })
+  },
+  async confirmReceipt(event: { currentTarget: { dataset: { orderNo: string } } }) {
+    try {
+      await request(`/orders/${event.currentTarget.dataset.orderNo}/confirm-receipt`, { method: 'POST' })
+      wx.showToast({ title: '已确认收货', icon: 'success' })
+      await this.onShow()
+    } catch {
+      wx.showToast({ title: '确认收货失败', icon: 'none' })
+    }
   },
 })

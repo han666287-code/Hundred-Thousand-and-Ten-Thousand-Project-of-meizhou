@@ -154,6 +154,25 @@ public class OrderService {
     }
 
     @Transactional
+    public void markShipped(String orderNo) {
+        OrderRecord order = get(orderNo);
+        if (orderMapper.markShipped(orderNo) == 1) {
+            orderMapper.history(order.getId(), order.getOrderStatus(), "PACKAGE_CREATED", orderNo, null, null);
+        }
+    }
+
+    @Transactional
+    public void confirmReceipt(long userId, String orderNo) {
+        OrderRecord order = getForUser(userId, orderNo);
+        if ("DELIVERED".equals(order.getDeliveryStatus())) {
+            return;
+        }
+        if (orderMapper.markDelivered(orderNo) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "订单当前状态不可确认收货");
+        }
+        orderMapper.history(order.getId(), "COMPLETED", "CONFIRM_RECEIPT", orderNo, userId, null);
+    }
+    @Transactional
     public void cancelForUser(long userId, String orderNo, String reason) {
         getForUser(userId, orderNo);
         cancel(orderNo, reason);
@@ -175,5 +194,6 @@ public class OrderService {
         }
     }
 }
+
 
 

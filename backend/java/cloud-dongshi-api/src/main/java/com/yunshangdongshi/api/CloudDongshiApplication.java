@@ -20,10 +20,12 @@ import org.mybatis.spring.annotation.MapperScan;
         "com.yunshangdongshi.order.persistence",
         "com.yunshangdongshi.payment.persistence",
         "com.yunshangdongshi.aftersale.persistence",
-        "com.yunshangdongshi.logistics.persistence"
+        "com.yunshangdongshi.logistics.persistence",
+        "com.yunshangdongshi.review.persistence"
 })
 public class CloudDongshiApplication {
     public static void main(String[] args) {
         SpringApplication.run(CloudDongshiApplication.class, args);
     }
 }
+

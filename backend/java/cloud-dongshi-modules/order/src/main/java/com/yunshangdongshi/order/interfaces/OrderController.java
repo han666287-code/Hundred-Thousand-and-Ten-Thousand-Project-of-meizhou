@@ -61,6 +61,11 @@ public class OrderController {
         );
     }
 
+    @PostMapping("/{orderNo}/confirm-receipt")
+    public ApiResponse<Void> confirmReceipt(Authentication auth, @PathVariable String orderNo) {
+        service.confirmReceipt(Long.parseLong(auth.getName()), orderNo);
+        return ApiResponse.success(null, RequestContext.currentRequestId());
+    }
     @PostMapping("/{orderNo}/cancel")
     public ApiResponse<Void> cancel(Authentication auth, @PathVariable String orderNo) {
         service.cancelForUser(Long.parseLong(auth.getName()), orderNo, "用户取消");
@@ -76,4 +81,5 @@ public class OrderController {
     ) {
     }
 }
+
 

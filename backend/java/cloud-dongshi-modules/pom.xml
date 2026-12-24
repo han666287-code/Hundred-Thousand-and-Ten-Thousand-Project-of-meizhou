@@ -22,5 +22,7 @@
         <module>payment</module>
         <module>aftersale</module>
         <module>logistics</module>
+        <module>review</module>
     </modules>
 </project>
+

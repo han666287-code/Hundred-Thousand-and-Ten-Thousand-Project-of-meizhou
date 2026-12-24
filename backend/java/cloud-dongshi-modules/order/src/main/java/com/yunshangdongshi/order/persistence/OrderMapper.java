@@ -84,6 +84,24 @@ public interface OrderMapper {
 
     @Update("""
             UPDATE sales_order
+            SET delivery_status = 'SHIPPED'
+            WHERE order_no = #{orderNo}
+              AND delivery_status = 'NOT_SHIPPED'
+              AND payment_status IN ('PAID', 'PART_REFUNDED')
+            """)
+    int markShipped(@Param("orderNo") String orderNo);
+
+    @Update("""
+            UPDATE sales_order
+            SET delivery_status = 'DELIVERED', order_status = 'COMPLETED',
+                completed_at = CURRENT_TIMESTAMP
+            WHERE order_no = #{orderNo}
+              AND delivery_status = 'SHIPPED'
+              AND payment_status <> 'UNPAID'
+            """)
+    int markDelivered(@Param("orderNo") String orderNo);
+    @Update("""
+            UPDATE sales_order
             SET order_status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP
             WHERE order_no = #{orderNo} AND order_status = 'PENDING_PAYMENT'
             """)
@@ -100,4 +118,5 @@ public interface OrderMapper {
             """)
     int addRefunded(@Param("orderNo") String orderNo, @Param("amount") BigDecimal amount);
 }
+
 

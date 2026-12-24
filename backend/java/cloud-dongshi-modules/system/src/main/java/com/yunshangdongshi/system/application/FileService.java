@@ -133,6 +133,22 @@ public class FileService {
         return metadata;
     }
 
+    public FileMetadataRecord requireOwnedImage(long userId, String fileNo) {
+        FileMetadataRecord metadata = mapper.selectMetadata(fileNo);
+        if (metadata == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (metadata.getOwnerUserId() == null || metadata.getOwnerUserId() != userId) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        if (!"ACTIVE".equals(metadata.getStatus()) || !"CLEAN".equals(metadata.getScanStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "文件处于隔离状态");
+        }
+        if (metadata.getMimeType() == null || !metadata.getMimeType().startsWith("image/")) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "评价附件必须为图片");
+        }
+        return metadata;
+    }
     public URI getDownloadUrl(long userId, String fileNo) {
         FileMetadataRecord metadata = mapper.selectMetadata(fileNo);
         if (metadata == null) {
@@ -186,3 +202,4 @@ public class FileService {
         }
     }
 }
+

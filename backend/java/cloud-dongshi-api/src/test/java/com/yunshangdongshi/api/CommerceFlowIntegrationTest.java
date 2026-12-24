@@ -16,6 +16,8 @@ import com.yunshangdongshi.payment.application.PaymentRecoveryService;
 import com.yunshangdongshi.payment.application.PaymentService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
+import com.yunshangdongshi.review.application.ReviewService;
+import com.yunshangdongshi.review.domain.ProductReviewRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -80,6 +82,9 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private LogisticsService logisticsService;
+
+    @Autowired
+    private ReviewService reviewService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -680,11 +685,154 @@ class CommerceFlowIntegrationTest {
                 () -> paymentConfigurationService.status(buyerId));
         assertEquals(ErrorCode.FORBIDDEN, denied.errorCode());
     }
+    private void confirmReceipt(OrderRecord order) {
+        logisticsService.createPackage(adminId, order.getOrderNo(), "SF", "SF-" + order.getOrderNo());
+        orderService.confirmReceipt(buyerId, order.getOrderNo());
+    }
     private void expirePlan(String paymentPlanNo) {
         jdbcTemplate.update(
                 "UPDATE payment_plan SET created_at = ? WHERE payment_plan_no = ?",
                 LocalDateTime.now().minusMinutes(20), paymentPlanNo
         );
+    }
+    @Test
+    void reviewLifecycleFollowsPrdRules() {
+        OrderRecord orderOne = createPaidOrder(1, "order-review-1", "pay-review-1");
+        Long itemOne = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderOne.getId()
+        );
+        BusinessException beforeReceipt = assertThrows(BusinessException.class,
+                () -> reviewService.create(buyerId, orderOne.getOrderNo(), itemOne, 5, "很好", List.of()));
+        assertEquals(ErrorCode.CONFLICT, beforeReceipt.errorCode());
+
+        confirmReceipt(orderOne);
+        OrderRecord deliveredOrder = orderService.get(orderOne.getOrderNo());
+        assertEquals("DELIVERED", deliveredOrder.getDeliveryStatus());
+        assertEquals("COMPLETED", deliveredOrder.getOrderStatus());
+
+        jdbcTemplate.update("""
+                INSERT INTO file_metadata(
+                    file_no, object_key, original_name, mime_type, size_bytes, sha256,
+                    owner_user_id, village_id, business_type, sensitivity, scan_status, status
+                ) VALUES ('FIL-REVIEW-1', 'p2/review/f1.png', 'f1.png', 'image/png', 128, ?, ?, ?, 'REVIEW', 'INTERNAL', 'CLEAN', 'ACTIVE')
+                """, "a".repeat(64), buyerId, villageOne);
+        ProductReviewRecord review = reviewService.create(
+                buyerId, orderOne.getOrderNo(), itemOne, 5, "新鲜好吃", List.of("FIL-REVIEW-1")
+        );
+        assertEquals("PUBLISHED", review.getStatus());
+        assertNotNull(review.getPublishedAt());
+        assertEquals(1, review.getImageFileNos().size());
+        assertEquals(1, reviewService.listPublishedByProduct(productA, 50).size());
+        assertEquals(1, reviewService.listMine(buyerId, 50).size());
+
+        BusinessException duplicate = assertThrows(BusinessException.class,
+                () -> reviewService.create(buyerId, orderOne.getOrderNo(), itemOne, 5, "再次评价", List.of()));
+        assertEquals(ErrorCode.CONFLICT, duplicate.errorCode());
+
+        ProductReviewRecord modified = reviewService.modify(buyerId, review.getId(), 4, "还不错", List.of());
+        assertEquals("还不错", modified.getContent());
+        assertEquals(4, modified.getRating());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM product_review_audit WHERE review_id = ? AND action_code = 'MODIFY'",
+                review.getId()
+        ));
+
+        jdbcTemplate.update("""
+                INSERT INTO sys_config(
+                    scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
+                ) VALUES ('PLATFORM', NULL, 'review.suspicious_words', 'STRING', '差评', 1, 'ACTIVE', ?)
+                """, adminId);
+        BusinessException modifyBlocked = assertThrows(BusinessException.class,
+                () -> reviewService.modify(buyerId, review.getId(), 1, "差评内容", List.of()));
+        assertEquals(ErrorCode.CONFLICT, modifyBlocked.errorCode());
+        assertEquals("还不错", scalarString(
+                "SELECT content FROM product_review WHERE id = ?", review.getId()
+        ));
+
+        reviewService.delete(buyerId, review.getId());
+        assertEquals("DELETED", scalarString("SELECT status FROM product_review WHERE id = ?", review.getId()));
+        assertEquals(0, reviewService.listPublishedByProduct(productA, 50).size());
+        assertEquals(0, reviewService.listMine(buyerId, 50).size());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM product_review_audit WHERE review_id = ? AND action_code = 'DELETE'",
+                review.getId()
+        ));
+
+        ProductReviewRecord republished = reviewService.create(
+                buyerId, orderOne.getOrderNo(), itemOne, 5, "重新评价", List.of()
+        );
+        assertEquals("PUBLISHED", republished.getStatus());
+        assertEquals(1, reviewService.listPublishedByProduct(productA, 50).size());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM product_review_audit WHERE review_id = ? AND action_code = 'DELETE'",
+                review.getId()
+        ));
+
+        jdbcTemplate.update("""
+                INSERT INTO sys_config(
+                    scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
+                ) VALUES ('PLATFORM', NULL, 'review.blocked_words', 'STRING', '违禁', 1, 'ACTIVE', ?)
+                """, adminId);
+        OrderRecord orderTwo = createPaidOrder(1, "order-review-2", "pay-review-2");
+        confirmReceipt(orderTwo);
+        Long itemTwo = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderTwo.getId()
+        );
+        BusinessException blocked = assertThrows(BusinessException.class,
+                () -> reviewService.create(buyerId, orderTwo.getOrderNo(), itemTwo, 1, "包含违禁内容", List.of()));
+        assertEquals(ErrorCode.BAD_REQUEST, blocked.errorCode());
+        assertEquals(0, count("SELECT COUNT(*) FROM product_review WHERE order_item_id = ?", itemTwo));
+
+        ProductReviewRecord pending = reviewService.create(
+                buyerId, orderTwo.getOrderNo(), itemTwo, 2, "差评内容", List.of()
+        );
+        assertEquals("PENDING_REVIEW", pending.getStatus());
+        assertEquals(1, reviewService.listPublishedByProduct(productA, 50).size());
+        long villageReviewManager = insertUser("USR-REVIEW-VILLAGE");
+        grantVillage(villageReviewManager, villageOne, "review:manage");
+        assertEquals(1, reviewService.listForAdmin(villageReviewManager, villageOne, "PENDING_REVIEW", 50).size());
+        BusinessException listNoScope = assertThrows(BusinessException.class,
+                () -> reviewService.listForAdmin(villageReviewManager, villageTwo, null, 50));
+        assertEquals(ErrorCode.FORBIDDEN, listNoScope.errorCode());
+        BusinessException buyerModerate = assertThrows(BusinessException.class,
+                () -> reviewService.moderate(buyerId, pending.getId(), "APPROVE", "越权审核"));
+        assertEquals(ErrorCode.FORBIDDEN, buyerModerate.errorCode());
+        BusinessException rejectWithoutReason = assertThrows(BusinessException.class,
+                () -> reviewService.moderate(villageReviewManager, pending.getId(), "REJECT", null));
+        assertEquals(ErrorCode.BAD_REQUEST, rejectWithoutReason.errorCode());
+        ProductReviewRecord rejected = reviewService.moderate(
+                villageReviewManager, pending.getId(), "REJECT", "内容不实"
+        );
+        assertEquals("REJECTED", rejected.getStatus());
+        assertEquals(1, reviewService.listPublishedByProduct(productA, 50).size());
+
+        OrderRecord orderThree = createPaidOrder(1, "order-review-3", "pay-review-3");
+        confirmReceipt(orderThree);
+        Long itemThree = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderThree.getId()
+        );
+        ProductReviewRecord secondPending = reviewService.create(
+                buyerId, orderThree.getOrderNo(), itemThree, 3, "差评第二次", List.of()
+        );
+        assertEquals("PENDING_REVIEW", secondPending.getStatus());
+        ProductReviewRecord approved = reviewService.moderate(
+                villageReviewManager, secondPending.getId(), "APPROVE", "核实正常"
+        );
+        assertEquals("PUBLISHED", approved.getStatus());
+        assertNotNull(approved.getPublishedAt());
+        assertEquals(2, reviewService.listPublishedByProduct(productA, 50).size());
+
+        BusinessException tooManyImages = assertThrows(BusinessException.class,
+                () -> reviewService.create(
+                        buyerId, orderThree.getOrderNo(), itemThree, 5, "合法内容",
+                        List.of("1", "2", "3", "4", "5")
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, tooManyImages.errorCode());
+        BusinessException unknownImage = assertThrows(BusinessException.class,
+                () -> reviewService.create(
+                        buyerId, orderThree.getOrderNo(), itemThree, 5, "合法内容", List.of("FIL-NOT-EXIST")
+                ));
+        assertEquals(ErrorCode.NOT_FOUND, unknownImage.errorCode());
     }
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
@@ -747,6 +895,9 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM inventory_ledger");
         jdbcTemplate.update("DELETE FROM inventory_reservation");
         jdbcTemplate.update("DELETE FROM inventory_stock");
+        jdbcTemplate.update("DELETE FROM product_review_audit");
+        jdbcTemplate.update("DELETE FROM product_review_image");
+        jdbcTemplate.update("DELETE FROM product_review");
         jdbcTemplate.update("DELETE FROM product_favorite");
         jdbcTemplate.update("DELETE FROM product");
         jdbcTemplate.update("DELETE FROM sys_config");
@@ -850,6 +1001,8 @@ class CommerceFlowIntegrationTest {
         return LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
     }
 }
+
+
 
 
 

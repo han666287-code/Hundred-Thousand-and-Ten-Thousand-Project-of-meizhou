@@ -1,10 +1,17 @@
 <view class="page">
   <view wx:for="{{orders}}" wx:key="orderNo" class="item">
     <view class="order-no">{{item.orderNo}}</view>
-    <view>¥{{item.payAmount}} · {{item.orderStatus}}</view>
+    <view>¥{{item.payAmount}} · {{item.orderStatus}} · {{item.deliveryStatus}}</view>
     <view class="actions">
       <button size="mini" data-order-no="{{item.orderNo}}" bindtap="openLogistics">查看物流</button>
       <button size="mini" data-order-no="{{item.orderNo}}" bindtap="openAftersale">申请售后</button>
+      <button
+        wx:if="{{item.deliveryStatus === 'SHIPPED'}}"
+        size="mini"
+        type="primary"
+        data-order-no="{{item.orderNo}}"
+        bindtap="confirmReceipt"
+      >确认收货</button>
     </view>
   </view>
   <view wx:if="{{!orders.length}}">暂无订单</view>

@@ -25,6 +25,10 @@ const router = createRouter({
           component: () => import('../../views/ProductAdminView.vue'),
         },
         {
+          path: 'reviews',
+          component: () => import('../../views/ReviewAdminView.vue'),
+        },
+        {
           path: 'inventory',
           component: () => import('../../views/InventoryAdminView.vue'),
         },
@@ -55,6 +59,10 @@ const router = createRouter({
         {
           path: 'products',
           component: () => import('../../views/ProductAdminView.vue'),
+        },
+        {
+          path: 'reviews',
+          component: () => import('../../views/ReviewAdminView.vue'),
         },
         {
           path: 'inventory',
@@ -113,3 +121,4 @@ router.beforeEach(async (to) => {
 })
 
 export default router
+
