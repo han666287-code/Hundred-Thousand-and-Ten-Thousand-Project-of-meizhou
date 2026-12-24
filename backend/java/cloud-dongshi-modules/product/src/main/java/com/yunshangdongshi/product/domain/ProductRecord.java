@@ -1,6 +1,7 @@
 package com.yunshangdongshi.product.domain;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,6 +21,12 @@ public class ProductRecord {
     private Integer purchaseLimit;
     private String status;
     private Long createdBy;
+    private LocalDateTime scheduledOnAt;
+    private LocalDateTime scheduledOffAt;
+    private Long scheduledBy;
+    private String moderationReason;
+    private Long moderatedBy;
+    private LocalDateTime moderatedAt;
     private List<Long> tagIds = new ArrayList<>();
     private List<String> mediaFileNos = new ArrayList<>();
 
@@ -53,6 +60,18 @@ public class ProductRecord {
     public void setStatus(String status) { this.status = status; }
     public Long getCreatedBy() { return createdBy; }
     public void setCreatedBy(Long createdBy) { this.createdBy = createdBy; }
+    public LocalDateTime getScheduledOnAt() { return scheduledOnAt; }
+    public void setScheduledOnAt(LocalDateTime scheduledOnAt) { this.scheduledOnAt = scheduledOnAt; }
+    public LocalDateTime getScheduledOffAt() { return scheduledOffAt; }
+    public void setScheduledOffAt(LocalDateTime scheduledOffAt) { this.scheduledOffAt = scheduledOffAt; }
+    public Long getScheduledBy() { return scheduledBy; }
+    public void setScheduledBy(Long scheduledBy) { this.scheduledBy = scheduledBy; }
+    public String getModerationReason() { return moderationReason; }
+    public void setModerationReason(String moderationReason) { this.moderationReason = moderationReason; }
+    public Long getModeratedBy() { return moderatedBy; }
+    public void setModeratedBy(Long moderatedBy) { this.moderatedBy = moderatedBy; }
+    public LocalDateTime getModeratedAt() { return moderatedAt; }
+    public void setModeratedAt(LocalDateTime moderatedAt) { this.moderatedAt = moderatedAt; }
     public List<Long> getTagIds() { return tagIds; }
     public void setTagIds(List<Long> tagIds) { this.tagIds = tagIds == null ? new ArrayList<>() : tagIds; }
     public List<String> getMediaFileNos() { return mediaFileNos; }

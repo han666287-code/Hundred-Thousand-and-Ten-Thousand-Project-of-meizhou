@@ -16,7 +16,7 @@ public interface AuditEventMapper {
             ) VALUES (
                 #{eventNo}, #{operatorUserId}, #{organizationId}, #{villageId},
                 #{moduleCode}, #{actionCode}, #{objectType}, #{objectId}, #{result},
-                #{reason}, #{beforeSummary}, #{afterSummary}, #{requestId}, UTC_TIMESTAMP(3)
+                #{reason}, #{beforeSummary}, #{afterSummary}, #{requestId}, CURRENT_TIMESTAMP(3)
             )
             """)
     int insert(AuditEventView event);

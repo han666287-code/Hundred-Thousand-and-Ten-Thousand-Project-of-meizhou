@@ -26,6 +26,11 @@ app:
   payment:
     provider: ${PAYMENT_PROVIDER:unavailable}
     timeout-minutes: ${PAYMENT_TIMEOUT_MINUTES:15}
+  product:
+    schedule:
+      enabled: ${PRODUCT_SCHEDULE_ENABLED:true}
+      poll-interval-ms: ${PRODUCT_SCHEDULE_POLL_INTERVAL_MS:60000}
+      initial-delay-ms: ${PRODUCT_SCHEDULE_INITIAL_DELAY_MS:60000}
   storage:
     endpoint: ${OBJECT_STORAGE_ENDPOINT:}
     access-key: ${OBJECT_STORAGE_ACCESS_KEY:}

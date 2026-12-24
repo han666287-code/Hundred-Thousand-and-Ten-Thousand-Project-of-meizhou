@@ -52,12 +52,6 @@ public class ProductController {
         );
     }
 
-    @PostMapping("/{productId}/publish")
-    public ApiResponse<Void> publish(Authentication authentication, @PathVariable long productId) {
-        service.publish(Long.parseLong(authentication.getName()), productId);
-        return ApiResponse.success(null, RequestContext.currentRequestId());
-    }
-
     @PostMapping("/{productId}/favorite")
     public ApiResponse<Void> favorite(Authentication authentication, @PathVariable long productId) {
         service.favorite(Long.parseLong(authentication.getName()), productId);

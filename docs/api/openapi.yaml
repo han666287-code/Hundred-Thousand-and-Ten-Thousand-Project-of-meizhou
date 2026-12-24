@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.11.0
+  version: 0.12.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -315,16 +315,36 @@ paths:
   /products/{productId}/publish:
     post:
       operationId: publishProduct
-      summary: 发布商品（需 product:manage）
+      summary: 发布商品并执行必填、图片、违规词检查（需 product:manage）
       parameters:
         - $ref: "#/components/parameters/ProductId"
       responses:
         "200":
-          description: 发布成功
+          description: 发布或进入疑似人工审核后的商品
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EmptyResponse"
+                $ref: "#/components/schemas/ProductResponse"
+
+  /products/{productId}/schedule:
+    put:
+      operationId: scheduleProduct
+      summary: 设置或清除商品定时上下架计划（需 product:manage）
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductScheduleRequest"
+      responses:
+        "200":
+          description: 更新后的商品定时状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
 
   /products/{productId}/favorite:
     post:
@@ -727,6 +747,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProductQualificationListResponse"
+
+  /admin/products:
+    get:
+      operationId: listAdminProducts
+      summary: 管理端按村庄和状态查询商品（需 product:manage 或 product:moderation:review）
+      parameters:
+        - name: villageId
+          in: query
+          required: false
+          description: 平台审核人员可省略以跨村查询；村级人员仍受数据范围限制
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [DRAFT, SCHEDULED, ON_SALE, PENDING_REVIEW, REJECTED, SUSPENDED]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: 商品管理列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductListResponse"
+
+  /admin/products/{productId}/moderation:
+    post:
+      operationId: moderateProduct
+      summary: 平台审核疑似商品或监督下架（需 product:moderation:review）
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductModerationRequest"
+      responses:
+        "200":
+          description: 人工处理后的商品
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
 
   /admin/products/qualifications/{qualificationId}/review:
     post:
@@ -1356,6 +1430,26 @@ components:
           type: integer
         status:
           type: string
+          enum: [DRAFT, SCHEDULED, ON_SALE, PENDING_REVIEW, REJECTED, SUSPENDED]
+        scheduledOnAt:
+          type: [string, "null"]
+          format: date-time
+          description: UTC 存储，接口返回本地日期时间编码
+        scheduledOffAt:
+          type: [string, "null"]
+          format: date-time
+          description: UTC 存储，接口返回本地日期时间编码
+        scheduledBy:
+          type: [integer, "null"]
+          format: int64
+        moderationReason:
+          type: [string, "null"]
+        moderatedBy:
+          type: [integer, "null"]
+          format: int64
+        moderatedAt:
+          type: [string, "null"]
+          format: date-time
         tagIds:
           type: array
           items:
@@ -1413,6 +1507,27 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/Product"
+    ProductScheduleRequest:
+      type: object
+      properties:
+        scheduledOnAt:
+          type: [string, "null"]
+          format: date-time
+          description: RFC 3339 UTC 时间；为空表示不设置定时上架
+        scheduledOffAt:
+          type: [string, "null"]
+          format: date-time
+          description: RFC 3339 UTC 时间；必须晚于当前时间和已设置的定时上架时间
+    ProductModerationRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT, SUSPEND]
+        reason:
+          type: [string, "null"]
+          description: REJECT 和 SUSPEND 必填；处理结果写入审计
     ProductListResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"

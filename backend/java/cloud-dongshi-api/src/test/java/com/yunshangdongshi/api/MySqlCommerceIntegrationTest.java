@@ -7,6 +7,7 @@ import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.application.PaymentService;
+import com.yunshangdongshi.product.application.ProductPublicationService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.flyway.enabled=true",
         "spring.flyway.locations=filesystem:../../../database/migrations",
         "app.payment.provider=sandbox",
+        "app.product.schedule.enabled=false",
         "app.security.jwt.secret=0123456789abcdef0123456789abcdef",
         "app.security.jwt.issuer=test",
         "app.security.jwt.access-token-ttl=PT15M",
@@ -51,6 +53,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MySqlCommerceIntegrationTest {
     @Autowired
     private ProductService productService;
+
+    @Autowired
+    private ProductPublicationService productPublicationService;
 
     @Autowired
     private InventoryService inventoryService;
@@ -214,7 +219,7 @@ class MySqlCommerceIntegrationTest {
                 ) VALUES (?, ?, 'product.png', 'image/png', 128, ?, ?, ?, 'PRODUCT_MEDIA', 'INTERNAL', 'CLEAN', 'ACTIVE')
                 """, fileNo, "p2/media/" + fileNo + ".png", "a".repeat(64), adminId, villageId);
         productService.replaceMedia(adminId, created.getId(), List.of(fileNo));
-        productService.publish(adminId, created.getId());
+        productPublicationService.publish(adminId, created.getId());
         return created.getId();
     }
 

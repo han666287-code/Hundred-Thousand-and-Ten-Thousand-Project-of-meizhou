@@ -14,7 +14,10 @@ import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentGateway;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
 import com.yunshangdongshi.payment.application.PaymentService;
+import com.yunshangdongshi.product.application.ProductAdministrationService;
 import com.yunshangdongshi.product.application.ProductDictionaryService;
+import com.yunshangdongshi.product.application.ProductPublicationService;
+import com.yunshangdongshi.product.application.ProductScheduleService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductCategoryRecord;
 import com.yunshangdongshi.product.domain.ProductRecord;
@@ -30,6 +33,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -50,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.flyway.enabled=true",
         "spring.flyway.locations=filesystem:../../../database/migrations",
         "app.payment.provider=sandbox",
+        "app.product.schedule.enabled=false",
         "app.security.jwt.secret=0123456789abcdef0123456789abcdef",
         "app.security.jwt.issuer=test",
         "app.security.jwt.access-token-ttl=PT15M",
@@ -60,6 +65,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CommerceFlowIntegrationTest {
     @Autowired
     private ProductService productService;
+
+    @Autowired
+    private ProductPublicationService productPublicationService;
+
+    @Autowired
+    private ProductScheduleService productScheduleService;
+
+    @Autowired
+    private ProductAdministrationService productAdministrationService;
 
     @Autowired
     private ProductDictionaryService productDictionaryService;
@@ -151,7 +165,7 @@ class CommerceFlowIntegrationTest {
 
         ProductRecord draft = productService.create(adminId, buildProduct(villageTwo, "西石脐橙", "9.00"));
         BusinessException deniedPublish = assertThrows(BusinessException.class,
-                () -> productService.publish(villageManager, draft.getId()));
+                () -> productPublicationService.publish(villageManager, draft.getId()));
         assertEquals(ErrorCode.FORBIDDEN, deniedPublish.errorCode());
     }
 
@@ -159,7 +173,7 @@ class CommerceFlowIntegrationTest {
     void illegalProductCannotBePublished() {
         ProductRecord draft = productService.create(adminId, buildProduct(villageOne, "违禁商品测试", "9.00"));
         BusinessException error = assertThrows(BusinessException.class,
-                () -> productService.publish(adminId, draft.getId()));
+                () -> productPublicationService.publish(adminId, draft.getId()));
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
         assertNotEquals("ON_SALE", scalarString("SELECT status FROM product WHERE id = ?", draft.getId()));
     }
@@ -794,7 +808,7 @@ class CommerceFlowIntegrationTest {
         taggedProduct.setTagIds(List.of(tag.getId()));
         ProductRecord created = productService.create(adminId, taggedProduct);
         attachProductMedia(adminId, villageOne, created.getId(), created.getProductNo());
-        productService.publish(adminId, created.getId());
+        productPublicationService.publish(adminId, created.getId());
         ProductRecord onSale = productService.listOnSale(villageOne).stream()
                 .filter(product -> product.getId().equals(created.getId()))
                 .findFirst()
@@ -829,14 +843,14 @@ class CommerceFlowIntegrationTest {
                 villageManager, buildProduct(villageOne, "媒体资质商品", "12.00")
         );
         BusinessException noMedia = assertThrows(BusinessException.class,
-                () -> productService.publish(villageManager, product.getId()));
+                () -> productPublicationService.publish(villageManager, product.getId()));
         assertEquals(ErrorCode.BAD_REQUEST, noMedia.errorCode());
         assertEquals("商品至少需要一张图片才能发布", noMedia.getMessage());
 
         String imageFile = insertFileMetadata(villageManager, villageOne, "ASSET-IMG-" + product.getId(), "image/png");
         productService.replaceMedia(villageManager, product.getId(), List.of(imageFile));
         assertEquals(1, productService.listMedia(product.getId()).size());
-        productService.publish(villageManager, product.getId());
+        productPublicationService.publish(villageManager, product.getId());
         ProductRecord onSale = productService.listOnSale(villageOne).stream()
                 .filter(item -> item.getId().equals(product.getId()))
                 .findFirst()
@@ -1033,6 +1047,186 @@ class CommerceFlowIntegrationTest {
                 ));
         assertEquals(ErrorCode.NOT_FOUND, unknownImage.errorCode());
     }
+
+    @Test
+    void scheduledProductPublicationAndOffShelfRemainCompliantAndAudited() {
+        long villageManager = insertUser("USR-PRODUCT-SCHEDULE");
+        grantVillage(villageManager, villageOne, "product:manage");
+
+        ProductRecord valid = productService.create(
+                villageManager, buildProduct(villageOne, "定时上架商品", "15.00")
+        );
+        attachProductMedia(villageManager, villageOne, valid.getId(), valid.getProductNo());
+        Instant scheduledOn = Instant.now().plusSeconds(3600);
+        Instant scheduledOff = scheduledOn.plusSeconds(3600);
+        ProductRecord scheduled = productScheduleService.configure(
+                villageManager, valid.getId(), scheduledOn, scheduledOff
+        );
+        assertEquals("SCHEDULED", scheduled.getStatus());
+        assertNotNull(scheduled.getScheduledOnAt());
+        assertNotNull(scheduled.getScheduledOffAt());
+
+        int published = productScheduleService.processDue(
+                LocalDateTime.ofInstant(scheduledOn, ZoneOffset.UTC)
+        );
+        assertTrue(published >= 1);
+        assertEquals("ON_SALE", scalarString(
+                "SELECT status FROM product WHERE id = ?", valid.getId()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event WHERE object_type = 'PRODUCT' "
+                        + "AND object_id = ? AND action_code = 'PRODUCT_SCHEDULE_ON'",
+                String.valueOf(valid.getId())
+        ));
+
+        int offShelfed = productScheduleService.processDue(
+                LocalDateTime.ofInstant(scheduledOff, ZoneOffset.UTC)
+        );
+        assertTrue(offShelfed >= 1);
+        assertEquals("SUSPENDED", scalarString(
+                "SELECT status FROM product WHERE id = ?", valid.getId()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event WHERE object_type = 'PRODUCT' "
+                        + "AND object_id = ? AND action_code = 'PRODUCT_SCHEDULE_OFF'",
+                String.valueOf(valid.getId())
+        ));
+
+        sensitiveWordService.createRule(adminId, "待核实", "SUSPICIOUS");
+        ProductRecord suspicious = productService.create(
+                villageManager, buildProduct(villageOne, "待核实商品", "16.00")
+        );
+        attachProductMedia(villageManager, villageOne, suspicious.getId(), suspicious.getProductNo());
+        Instant suspiciousOn = Instant.now().plusSeconds(7200);
+        productScheduleService.configure(villageManager, suspicious.getId(), suspiciousOn, null);
+        productScheduleService.processDue(LocalDateTime.ofInstant(suspiciousOn, ZoneOffset.UTC));
+        assertEquals("PENDING_REVIEW", scalarString(
+                "SELECT status FROM product WHERE id = ?", suspicious.getId()
+        ));
+        assertTrue(productService.listOnSale(villageOne).stream()
+                .noneMatch(product -> product.getId().equals(suspicious.getId())));
+
+        ProductRecord invalid = productService.create(
+                villageManager, buildProduct(villageOne, "无图定时商品", "17.00")
+        );
+        Instant invalidOn = Instant.now().plusSeconds(10800);
+        productScheduleService.configure(villageManager, invalid.getId(), invalidOn, null);
+        productScheduleService.processDue(LocalDateTime.ofInstant(invalidOn, ZoneOffset.UTC));
+        assertEquals("SCHEDULED", scalarString(
+                "SELECT status FROM product WHERE id = ?", invalid.getId()
+        ));
+        assertTrue(productService.listOnSale(villageOne).stream()
+                .noneMatch(product -> product.getId().equals(invalid.getId())));
+
+        BusinessException pastTime = assertThrows(BusinessException.class,
+                () -> productScheduleService.configure(
+                        villageManager, valid.getId(), Instant.now().minusSeconds(1), null
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, pastTime.errorCode());
+    }
+
+    @Test
+    void suspiciousProductNeedsPlatformReviewAndSupportsPostSupervision() {
+        sensitiveWordService.createRule(adminId, "待确认", "SUSPICIOUS");
+        ProductRecord rejectDraft = productService.create(
+                adminId, buildProduct(villageOne, "待确认商品甲", "18.00")
+        );
+        attachProductMedia(adminId, villageOne, rejectDraft.getId(), rejectDraft.getProductNo());
+        productPublicationService.publish(adminId, rejectDraft.getId());
+        assertEquals("PENDING_REVIEW", scalarString(
+                "SELECT status FROM product WHERE id = ?", rejectDraft.getId()
+        ));
+
+        ProductRecord approveDraft = productService.create(
+                adminId, buildProduct(villageOne, "待确认商品乙", "19.00")
+        );
+        attachProductMedia(adminId, villageOne, approveDraft.getId(), approveDraft.getProductNo());
+        productPublicationService.publish(adminId, approveDraft.getId());
+        assertEquals("PENDING_REVIEW", scalarString(
+                "SELECT status FROM product WHERE id = ?", approveDraft.getId()
+        ));
+
+        long villageManager = insertUser("USR-PRODUCT-MODERATION-DENIED");
+        grantVillage(villageManager, villageOne, "product:manage");
+        BusinessException villageModeration = assertThrows(BusinessException.class,
+                () -> productPublicationService.moderate(
+                        villageManager, rejectDraft.getId(), "REJECT", "越权审核"
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, villageModeration.errorCode());
+
+        List<ProductRecord> pending = productAdministrationService.listForAdmin(
+                adminId, null, "PENDING_REVIEW", 100
+        );
+        assertTrue(pending.stream().anyMatch(product -> product.getId().equals(rejectDraft.getId())));
+        assertTrue(pending.stream().anyMatch(product -> product.getId().equals(approveDraft.getId())));
+
+        BusinessException rejectWithoutReason = assertThrows(BusinessException.class,
+                () -> productPublicationService.moderate(
+                        adminId, rejectDraft.getId(), "REJECT", null
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, rejectWithoutReason.errorCode());
+        ProductRecord rejected = productPublicationService.moderate(
+                adminId, rejectDraft.getId(), "REJECT", "商品描述不清晰"
+        );
+        assertEquals("REJECTED", rejected.getStatus());
+        assertEquals("商品描述不清晰", rejected.getModerationReason());
+
+        ProductRecord approved = productPublicationService.moderate(
+                adminId, approveDraft.getId(), "APPROVE", "人工核实内容正常"
+        );
+        assertEquals("ON_SALE", approved.getStatus());
+        assertTrue(productService.listOnSale(villageOne).stream()
+                .anyMatch(product -> product.getId().equals(approveDraft.getId())));
+
+        BusinessException suspendWithoutReason = assertThrows(BusinessException.class,
+                () -> productPublicationService.moderate(
+                        adminId, approveDraft.getId(), "SUSPEND", null
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, suspendWithoutReason.errorCode());
+        ProductRecord suspended = productPublicationService.moderate(
+                adminId, approveDraft.getId(), "SUSPEND", "平台事后监管发现违规"
+        );
+        assertEquals("SUSPENDED", suspended.getStatus());
+        assertTrue(productService.listOnSale(villageOne).stream()
+                .noneMatch(product -> product.getId().equals(approveDraft.getId())));
+        BusinessException republishSuspended = assertThrows(BusinessException.class,
+                () -> productPublicationService.publish(adminId, approveDraft.getId()));
+        assertEquals(ErrorCode.CONFLICT, republishSuspended.errorCode());
+        BusinessException scheduleSuspended = assertThrows(BusinessException.class,
+                () -> productScheduleService.configure(
+                        adminId, approveDraft.getId(), Instant.now().plusSeconds(3600), null
+                ));
+        assertEquals(ErrorCode.CONFLICT, scheduleSuspended.errorCode());
+
+        ProductRecord blockedDraft = productService.create(
+                adminId, buildProduct(villageOne, "违禁审核商品", "20.00")
+        );
+        attachProductMedia(adminId, villageOne, blockedDraft.getId(), blockedDraft.getProductNo());
+        BusinessException blocked = assertThrows(BusinessException.class,
+                () -> productPublicationService.publish(adminId, blockedDraft.getId()));
+        assertEquals(ErrorCode.CONFLICT, blocked.errorCode());
+
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event WHERE object_id = ? "
+                        + "AND action_code = 'PRODUCT_PUBLISH_REVIEW'",
+                String.valueOf(rejectDraft.getId())
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event WHERE object_id = ? "
+                        + "AND action_code = 'PRODUCT_PUBLISH_REVIEW'",
+                String.valueOf(approveDraft.getId())
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event WHERE action_code = 'PRODUCT_MODERATION_REJECT'"
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event WHERE action_code = 'PRODUCT_MODERATION_APPROVE'"
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event WHERE action_code = 'PRODUCT_MODERATION_SUSPEND'"
+        ));
+    }
+
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
@@ -1055,7 +1249,7 @@ class CommerceFlowIntegrationTest {
     private long createAndPublishProduct(long villageId, String name, String price) {
         ProductRecord created = productService.create(adminId, buildProduct(villageId, name, price));
         attachProductMedia(adminId, villageId, created.getId(), created.getProductNo());
-        productService.publish(adminId, created.getId());
+        productPublicationService.publish(adminId, created.getId());
         return created.getId();
     }
 

@@ -25,6 +25,11 @@ const router = createRouter({
           component: () => import('../../views/ProductAdminView.vue'),
         },
         {
+          path: 'product-reviews',
+          component: () => import('../../views/ProductModerationView.vue'),
+          meta: { permission: 'product:moderation:review' },
+        },
+        {
           path: 'dictionaries',
           component: () => import('../../views/DictionaryAdminView.vue'),
         },

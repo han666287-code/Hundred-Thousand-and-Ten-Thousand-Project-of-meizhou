@@ -3,20 +3,15 @@ package com.yunshangdongshi.product.application;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.organization.application.PermissionService;
-import com.yunshangdongshi.product.domain.ProductCategoryRecord;
 import com.yunshangdongshi.product.domain.ProductMediaRecord;
 import com.yunshangdongshi.product.domain.ProductQualificationRecord;
 import com.yunshangdongshi.product.domain.ProductRecord;
-import com.yunshangdongshi.product.domain.ProductTagRecord;
 import com.yunshangdongshi.product.persistence.ProductAssetMapper;
-import com.yunshangdongshi.product.persistence.ProductDictionaryMapper;
 import com.yunshangdongshi.product.persistence.ProductMapper;
 import com.yunshangdongshi.system.application.FileService;
-import com.yunshangdongshi.system.application.SensitiveWordService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -27,23 +22,20 @@ public class ProductService {
     private final ProductMapper mapper;
     private final ProductAssetMapper assetMapper;
     private final PermissionService permissionService;
-    private final ProductDictionaryMapper dictionaryMapper;
-    private final SensitiveWordService sensitiveWordService;
+    private final ProductPublicationPolicy publicationPolicy;
     private final FileService fileService;
 
     public ProductService(
             ProductMapper mapper,
             ProductAssetMapper assetMapper,
             PermissionService permissionService,
-            ProductDictionaryMapper dictionaryMapper,
-            SensitiveWordService sensitiveWordService,
+            ProductPublicationPolicy publicationPolicy,
             FileService fileService
     ) {
         this.mapper = mapper;
         this.assetMapper = assetMapper;
         this.permissionService = permissionService;
-        this.dictionaryMapper = dictionaryMapper;
-        this.sensitiveWordService = sensitiveWordService;
+        this.publicationPolicy = publicationPolicy;
         this.fileService = fileService;
     }
 
@@ -69,7 +61,7 @@ public class ProductService {
     @Transactional
     public ProductRecord create(long userId, ProductRecord input) {
         permissionService.requireAccess(userId, "product:manage", null, input.getVillageId(), null);
-        validateProduct(input);
+        publicationPolicy.validate(input);
         input.setProductNo("PRD-" + UUID.randomUUID());
         input.setCreatedBy(userId);
         mapper.insert(input);
@@ -79,32 +71,6 @@ public class ProductService {
             }
         }
         return input;
-    }
-
-    @Transactional
-    public void publish(long userId, long productId) {
-        ProductRecord product = getForOrder(productId);
-        permissionService.requireAccess(
-                userId, "product:manage", null, product.getVillageId(), null
-        );
-        validateProduct(product);
-        String text = String.join(" ",
-                product.getName() == null ? "" : product.getName(),
-                product.getSubtitle() == null ? "" : product.getSubtitle(),
-                product.getDescription() == null ? "" : product.getDescription());
-        String scanResult = sensitiveWordService.evaluate(text);
-        if ("BLOCKED".equals(scanResult)) {
-            mapper.updateStatus(productId, "REJECTED");
-            throw new BusinessException(ErrorCode.CONFLICT, "商品包含明确违规内容");
-        }
-        if ("SUSPICIOUS".equals(scanResult)) {
-            mapper.updateStatus(productId, "PENDING_REVIEW");
-            return;
-        }
-        if (assetMapper.countMedia(productId) == 0) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "商品至少需要一张图片才能发布");
-        }
-        mapper.updateStatus(productId, "ON_SALE");
     }
 
     @Transactional
@@ -226,30 +192,4 @@ public class ProductService {
         return assetMapper.selectQualification(qualificationId);
     }
 
-    private void validateProduct(ProductRecord product) {
-        if (product.getVillageId() == null || product.getCategoryId() == null
-                || product.getName() == null || product.getName().isBlank()
-                || product.getOrigin() == null || product.getOrigin().isBlank()
-                || product.getUnit() == null || product.getUnit().isBlank()
-                || product.getSalePrice() == null
-                || product.getSalePrice().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "商品必填信息或价格不合法");
-        }
-        ProductCategoryRecord category = dictionaryMapper.selectCategory(product.getCategoryId());
-        if (category == null || !"ACTIVE".equals(category.getStatus())) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "商品分类不存在或已停用");
-        }
-        if (product.getTagIds() != null) {
-            Set<Long> seen = new HashSet<>();
-            for (Long tagId : product.getTagIds()) {
-                if (tagId == null || !seen.add(tagId)) {
-                    throw new BusinessException(ErrorCode.BAD_REQUEST, "商品标签不合法");
-                }
-                ProductTagRecord tag = dictionaryMapper.selectTag(tagId);
-                if (tag == null || !"ACTIVE".equals(tag.getStatus())) {
-                    throw new BusinessException(ErrorCode.BAD_REQUEST, "商品标签不存在或已停用");
-                }
-            }
-        }
-    }
 }
