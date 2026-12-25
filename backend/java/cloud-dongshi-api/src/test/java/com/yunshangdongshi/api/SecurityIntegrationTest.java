@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
@@ -51,5 +52,13 @@ class SecurityIntegrationTest {
     void rejectsUnauthenticatedProtectedRequest() throws Exception {
         mockMvc.perform(get("/api/v1/protected"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void allowsSignedPaymentCallbacksToReachControllerLayer() throws Exception {
+        mockMvc.perform(post("/api/v1/payments/callback"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/payments/refund-callback"))
+                .andExpect(status().isNotFound());
     }
 }

@@ -53,14 +53,32 @@ interface MerchantConfig {
   createdAt: string
 }
 
+interface RefundOrder {
+  refundNo: string
+  orderNo: string
+  paymentPlanNo: string
+  aftersaleNo: string | null
+  amount: string
+  wechatRefundAmount: string
+  virtualCurrencyRefundAmount: string
+  merchantConfigNo: string | null
+  status: string
+  channelRefundNo: string | null
+  failureReason: string | null
+  idempotencyKey: string
+  createdAt: string
+}
+
 const status = ref<PaymentConfigStatus | null>(null)
 const exceptions = ref<PaymentException[]>([])
 const recoverySummary = ref<RecoverySummary | null>(null)
 const merchants = ref<MerchantConfig[]>([])
+const refunds = ref<RefundOrder[]>([])
 const loading = ref(false)
 const recovering = ref(false)
 const registeringMerchant = ref(false)
 const error = ref('')
+const refundOrderNo = ref('')
 const merchantForm = ref({
   channel: 'WECHAT',
   providerMode: 'SERVICE_PROVIDER',
@@ -133,6 +151,22 @@ async function registerMerchant() {
     ElMessage.error('商户元数据登记失败，请检查权限和商户参数')
   } finally {
     registeringMerchant.value = false
+  }
+}
+
+async function searchRefunds() {
+  if (!refundOrderNo.value.trim()) {
+    ElMessage.error('请输入订单号')
+    return
+  }
+  try {
+    const response = await httpClient.get<{ data: RefundOrder[] }>(
+      `/admin/payments/refunds/${encodeURIComponent(refundOrderNo.value.trim())}`,
+    )
+    refunds.value = response.data.data
+  } catch {
+    refunds.value = []
+    ElMessage.error('退款记录查询失败')
   }
 }
 
@@ -251,6 +285,25 @@ onMounted(load)
       <el-table-column prop="credentialRef" label="凭证引用" min-width="230" />
       <el-table-column prop="status" label="状态" width="100" />
       <el-table-column prop="version" label="版本" width="80" />
+    </el-table>
+
+    <h3 class="section-title">退款构成查询</h3>
+    <el-form inline @submit.prevent="searchRefunds">
+      <el-form-item label="订单号">
+        <el-input v-model="refundOrderNo" clearable />
+      </el-form-item>
+      <el-button @click="searchRefunds">查询退款</el-button>
+    </el-form>
+    <el-table :data="refunds" empty-text="暂无退款记录">
+      <el-table-column prop="refundNo" label="退款单号" min-width="210" />
+      <el-table-column prop="amount" label="退款总额" width="110" />
+      <el-table-column prop="wechatRefundAmount" label="微信退款" width="110" />
+      <el-table-column prop="virtualCurrencyRefundAmount" label="虚拟币退款" width="120" />
+      <el-table-column prop="merchantConfigNo" label="商户快照" min-width="170" />
+      <el-table-column prop="status" label="状态" width="110" />
+      <el-table-column prop="channelRefundNo" label="渠道退款号" min-width="210" />
+      <el-table-column prop="failureReason" label="失败/未知原因" min-width="200" />
+      <el-table-column prop="createdAt" label="创建时间" min-width="180" />
     </el-table>
 
     <h3 class="section-title">支付异常队列</h3>

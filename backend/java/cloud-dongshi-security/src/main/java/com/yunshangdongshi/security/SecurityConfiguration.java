@@ -28,7 +28,9 @@ public class SecurityConfiguration {
                                 "/api/v1/auth/admin/login",
                                 "/api/v1/auth/admin/refresh",
                                 "/api/v1/auth/wechat/login",
-                                "/api/v1/auth/wechat/refresh"
+                                "/api/v1/auth/wechat/refresh",
+                                "/api/v1/payments/callback",
+                                "/api/v1/payments/refund-callback"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer

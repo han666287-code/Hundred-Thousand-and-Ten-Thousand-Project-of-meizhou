@@ -23,8 +23,8 @@ class FlywayMigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(19, result.migrationsExecuted);
-        assertEquals("19", result.targetSchemaVersion);
+        assertEquals(20, result.migrationsExecuted);
+        assertEquals("20", result.targetSchemaVersion);
     }
 }
 

@@ -22,19 +22,22 @@ public class PaymentService {
     private final PaymentGateway gateway;
     private final PaymentMerchantService merchantService;
     private final PaymentCompositionService compositionService;
+    private final PaymentRefundService refundService;
 
     public PaymentService(
             PaymentMapper mapper,
             OrderService orderService,
             PaymentGateway gateway,
             PaymentMerchantService merchantService,
-            PaymentCompositionService compositionService
+            PaymentCompositionService compositionService,
+            PaymentRefundService refundService
     ) {
         this.mapper = mapper;
         this.orderService = orderService;
         this.gateway = gateway;
         this.merchantService = merchantService;
         this.compositionService = compositionService;
+        this.refundService = refundService;
     }
 
     @Transactional
@@ -162,36 +165,21 @@ public class PaymentService {
         );
     }
 
-    @Transactional
     public void refund(String orderNo, BigDecimal amount, String idempotencyKey) {
-        PaymentMapper.RefundRecord existing = mapper.selectRefundByIdempotency(idempotencyKey);
-        if (existing != null) {
-            if (!orderNo.equals(existing.getOrderNo()) || existing.getAmount().compareTo(amount) != 0) {
-                throw new BusinessException(ErrorCode.CONFLICT, "幂等键已用于其他退款请求");
-            }
-            return;
-        }
-        OrderRecord order = orderService.get(orderNo);
-        BigDecimal refunded = mapper.totalRefunded(orderNo);
-        if (amount == null || amount.signum() <= 0
-                || refunded.add(amount).compareTo(order.getPaidAmount()) > 0) {
-            throw new BusinessException(ErrorCode.CONFLICT, "退款金额超过可退金额");
-        }
-        PaymentPlanRecord plan = mapper.selectLatestPlan(orderNo);
-        var result = gateway.refund("RFD-" + UUID.randomUUID(), amount);
-        if (!result.success()) {
-            throw new BusinessException(ErrorCode.CONFLICT, "退款渠道处理失败");
-        }
-        mapper.insertRefund("RFD-" + UUID.randomUUID(), orderNo, plan.paymentPlanNo(), amount, idempotencyKey);
-        orderService.addRefundedAmount(orderNo, amount);
+        refundService.refund(orderNo, null, amount, idempotencyKey);
+    }
+
+    public void refund(
+            String orderNo,
+            String aftersaleNo,
+            BigDecimal amount,
+            String idempotencyKey
+    ) {
+        refundService.refund(orderNo, aftersaleNo, amount, idempotencyKey);
     }
 
     public boolean matchesProcessedRefund(String orderNo, BigDecimal amount, String idempotencyKey) {
-        PaymentMapper.RefundRecord existing = mapper.selectRefundByIdempotency(idempotencyKey);
-        return existing != null
-                && orderNo.equals(existing.getOrderNo())
-                && existing.getAmount().compareTo(amount) == 0
-                && "SUCCESS".equals(existing.getStatus());
+        return refundService.matchesProcessedRefund(orderNo, amount, idempotencyKey);
     }
 
     private Map<String, String> response(PaymentPlanRecord plan, String channelNo) {

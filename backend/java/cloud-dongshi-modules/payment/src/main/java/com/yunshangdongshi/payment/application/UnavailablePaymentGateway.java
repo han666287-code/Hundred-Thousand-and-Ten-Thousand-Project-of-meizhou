@@ -27,6 +27,11 @@ public class UnavailablePaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public RefundCallback verifyRefundCallback(String payload, String signature) {
+        throw unavailable();
+    }
+
+    @Override
     public QueryResult query(String orderNo, String channelTransactionNo) {
         throw unavailable();
     }

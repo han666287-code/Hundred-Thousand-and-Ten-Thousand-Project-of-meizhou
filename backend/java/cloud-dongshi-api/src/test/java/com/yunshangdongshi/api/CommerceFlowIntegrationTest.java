@@ -24,6 +24,8 @@ import com.yunshangdongshi.payment.application.PaymentGateway;
 import com.yunshangdongshi.payment.application.PaymentMerchantService;
 import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
+import com.yunshangdongshi.payment.application.PaymentRefundService;
+import com.yunshangdongshi.payment.application.RefundAllocationService;
 import com.yunshangdongshi.payment.application.PaymentService;
 import com.yunshangdongshi.product.application.ProductAdministrationService;
 import com.yunshangdongshi.product.application.ProductDictionaryService;
@@ -130,6 +132,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private PaymentPlanQueryService paymentPlanQueryService;
+
+    @Autowired
+    private PaymentRefundService paymentRefundService;
+
+    @Autowired
+    private RefundAllocationService refundAllocationService;
 
     @Autowired
     private PaymentRecoveryService paymentRecoveryService;
@@ -688,11 +696,30 @@ class CommerceFlowIntegrationTest {
 
         paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "refund-key-1");
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_order WHERE order_no = ? "
+                        + "AND wechat_refund_amount = 13.00 "
+                        + "AND virtual_currency_refund_amount = 0.00 "
+                        + "AND merchant_config_no = 'SANDBOX-MERCHANT' AND status = 'SUCCESS'",
+                order.getOrderNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_transaction WHERE refund_no = ("
+                        + "SELECT refund_no FROM refund_order WHERE order_no = ? AND idempotency_key = ?"
+                        + ") AND status = 'SUCCESS' AND amount = 13.00",
+                order.getOrderNo(), "refund-key-1"
+        ));
         assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
         assertEquals("PART_REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
 
         paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "refund-key-1");
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_transaction WHERE refund_no = ("
+                        + "SELECT refund_no FROM refund_order WHERE order_no = ? AND idempotency_key = ?"
+                        + ")",
+                order.getOrderNo(), "refund-key-1"
+        ));
         assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
 
         BusinessException keyConflict = assertThrows(BusinessException.class,
@@ -714,6 +741,110 @@ class CommerceFlowIntegrationTest {
                 () -> paymentService.refund(order.getOrderNo(), new BigDecimal("0.01"), "refund-key-4"));
         assertEquals(ErrorCode.CONFLICT, exhausted.errorCode());
     }
+
+    @Test
+    void refundAllocationUnknownResultAndDuplicateCallbackAreSafe() {
+        var first = refundAllocationService.allocate(
+                new BigDecimal("5.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("10.00"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO
+        );
+        assertAmount("5.00", first.wechatAmount());
+        assertAmount("0.00", first.virtualCurrencyAmount());
+        var mixed = refundAllocationService.allocate(
+                new BigDecimal("15.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("10.00"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO
+        );
+        assertAmount("10.00", mixed.wechatAmount());
+        assertAmount("5.00", mixed.virtualCurrencyAmount());
+        var remaining = refundAllocationService.allocate(
+                new BigDecimal("10.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("6.00"),
+                new BigDecimal("2.00")
+        );
+        assertAmount("4.00", remaining.wechatAmount());
+        assertAmount("6.00", remaining.virtualCurrencyAmount());
+        BusinessException overComposition = assertThrows(BusinessException.class,
+                () -> refundAllocationService.allocate(
+                        new BigDecimal("13.00"),
+                        new BigDecimal("10.00"),
+                        new BigDecimal("10.00"),
+                        new BigDecimal("6.00"),
+                        new BigDecimal("2.00")
+                ));
+        assertEquals(ErrorCode.CONFLICT, overComposition.errorCode());
+
+        OrderRecord order = createPaidOrder(1, "order-refund-unknown", "pay-refund-unknown");
+        String planNo = scalarString(
+                "SELECT payment_plan_no FROM payment_plan WHERE order_no = ?",
+                order.getOrderNo()
+        );
+        jdbcTemplate.update("""
+                INSERT INTO refund_order(
+                    refund_no, order_no, payment_plan_no, amount,
+                    wechat_refund_amount, virtual_currency_refund_amount,
+                    merchant_config_no, composition_version, status, idempotency_key
+                ) VALUES (
+                    'RFD-UNKNOWN-TEST', ?, ?, 5.00, 5.00, 0.00,
+                    'SANDBOX-MERCHANT', 1, 'PENDING', 'refund-unknown-test'
+                )
+                """, order.getOrderNo(), planNo);
+        jdbcTemplate.update("""
+                INSERT INTO refund_transaction(
+                    attempt_no, refund_no, channel, merchant_config_no, amount, status
+                ) VALUES (
+                    'RFT-UNKNOWN-TEST', 'RFD-UNKNOWN-TEST', 'WECHAT',
+                    'SANDBOX-MERCHANT', 5.00, 'PENDING'
+                )
+                """);
+
+        paymentRefundService.applyChannelResult(
+                "RFD-UNKNOWN-TEST",
+                "RFT-UNKNOWN-TEST",
+                "CH-REFUND-UNKNOWN",
+                PaymentGateway.RefundState.UNKNOWN,
+                "渠道退款结果超时未知"
+        );
+        assertEquals("UNKNOWN", scalarString(
+                "SELECT status FROM refund_order WHERE refund_no = 'RFD-UNKNOWN-TEST'"
+        ));
+        assertEquals("UNKNOWN", scalarString(
+                "SELECT status FROM refund_transaction WHERE attempt_no = 'RFT-UNKNOWN-TEST'"
+        ));
+        assertAmount("0.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM payment_exception WHERE order_no = ? "
+                        + "AND exception_type = 'REFUND_RESULT_UNKNOWN' AND status = 'OPEN'",
+                order.getOrderNo()
+        ));
+
+        String payload = "RFD-UNKNOWN-TEST|CH-REFUND-UNKNOWN|5.00|SUCCESS";
+        var settled = paymentRefundService.callback(payload, "sandbox-valid");
+        assertEquals("SUCCESS", settled.status());
+        assertAmount("5.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertEquals("PART_REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
+        assertEquals("SUCCESS", scalarString(
+                "SELECT status FROM refund_transaction WHERE attempt_no = 'RFT-UNKNOWN-TEST'"
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_callback_record WHERE refund_no = 'RFD-UNKNOWN-TEST'"
+        ));
+
+        var replay = paymentRefundService.callback(payload, "sandbox-valid");
+        assertEquals("SUCCESS", replay.status());
+        assertAmount("5.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_callback_record WHERE refund_no = 'RFD-UNKNOWN-TEST'"
+        ));
+    }
+
     @Test
     void aftersaleSupportsReissueExchangeCompensationAndUserConfirm() {
         OrderRecord orderReissue = createPaidOrder(2, "order-reissue-1", "pay-reissue-1");
@@ -904,6 +1035,10 @@ class CommerceFlowIntegrationTest {
                 "SELECT status FROM aftersale_case WHERE aftersale_no = ?", record.getAftersaleNo()
         ));
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+        assertEquals(record.getAftersaleNo(), scalarString(
+                "SELECT aftersale_no FROM refund_order WHERE order_no = ?",
+                order.getOrderNo()
+        ));
         assertAmount("10.00", orderService.get(order.getOrderNo()).getRefundedAmount());
 
         aftersaleService.processRefund(
@@ -2239,6 +2374,8 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM aftersale_evidence");
         jdbcTemplate.update("DELETE FROM aftersale_case");
         jdbcTemplate.update("DELETE FROM payment_exception");
+        jdbcTemplate.update("DELETE FROM refund_callback_record");
+        jdbcTemplate.update("DELETE FROM refund_transaction");
         jdbcTemplate.update("DELETE FROM refund_order");
         jdbcTemplate.update("DELETE FROM payment_transaction");
         jdbcTemplate.update("DELETE FROM payment_plan_component");

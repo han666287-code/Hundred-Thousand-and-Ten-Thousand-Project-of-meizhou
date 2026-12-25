@@ -5,9 +5,11 @@ import com.yunshangdongshi.common.request.RequestContext;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentMerchantService;
 import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
+import com.yunshangdongshi.payment.application.PaymentRefundService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
 import com.yunshangdongshi.payment.domain.PaymentMerchantRecord;
 import com.yunshangdongshi.payment.domain.PaymentPlanView;
+import com.yunshangdongshi.payment.domain.RefundOrderRecord;
 import com.yunshangdongshi.payment.persistence.PaymentMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -26,17 +28,20 @@ public class AdminPaymentController {
     private final PaymentRecoveryService recoveryService;
     private final PaymentMerchantService merchantService;
     private final PaymentPlanQueryService planQueryService;
+    private final PaymentRefundService refundService;
 
     public AdminPaymentController(
             PaymentConfigurationService configurationService,
             PaymentRecoveryService recoveryService,
             PaymentMerchantService merchantService,
-            PaymentPlanQueryService planQueryService
+            PaymentPlanQueryService planQueryService,
+            PaymentRefundService refundService
     ) {
         this.configurationService = configurationService;
         this.recoveryService = recoveryService;
         this.merchantService = merchantService;
         this.planQueryService = planQueryService;
+        this.refundService = refundService;
     }
 
     @GetMapping("/config-status")
@@ -128,6 +133,19 @@ public class AdminPaymentController {
         return ApiResponse.success(
                 planQueryService.getForAdmin(
                         Long.parseLong(auth.getName()), paymentPlanNo
+                ),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    @GetMapping("/refunds/{orderNo}")
+    public ApiResponse<List<RefundOrderRecord>> refunds(
+            Authentication auth,
+            @PathVariable String orderNo
+    ) {
+        return ApiResponse.success(
+                refundService.listForAdmin(
+                        Long.parseLong(auth.getName()), orderNo
                 ),
                 RequestContext.currentRequestId()
         );

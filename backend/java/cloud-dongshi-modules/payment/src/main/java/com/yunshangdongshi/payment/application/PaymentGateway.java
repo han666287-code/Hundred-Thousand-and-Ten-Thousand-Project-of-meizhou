@@ -12,6 +12,10 @@ public interface PaymentGateway {
     }
     VerifiedPayment verifyCallback(String payload, String signature);
     RefundResult refund(String refundNo, BigDecimal amount);
+    default RefundResult refund(RefundCommand command) {
+        return refund(command.refundNo(), command.amount());
+    }
+    RefundCallback verifyRefundCallback(String payload, String signature);
     QueryResult query(String orderNo, String channelTransactionNo);
     CloseResult close(String orderNo, String channelTransactionNo);
 
@@ -27,7 +31,28 @@ public interface PaymentGateway {
 
     record CreatedPayment(String channelTransactionNo, Map<String, String> payParams) {}
     record VerifiedPayment(String channelTransactionNo, BigDecimal amount, boolean success) {}
-    record RefundResult(String channelRefundNo, boolean success) {}
+    record RefundCommand(
+            String refundNo,
+            String orderNo,
+            String paymentPlanNo,
+            String merchantConfigNo,
+            BigDecimal amount
+    ) {
+    }
+
+    record RefundResult(String channelRefundNo, RefundState state, String message) {
+        public boolean success() {
+            return state == RefundState.SUCCESS;
+        }
+    }
+
+    record RefundCallback(
+            String refundNo,
+            String channelRefundNo,
+            BigDecimal amount,
+            RefundState state
+    ) {
+    }
     record QueryResult(PaymentState state, BigDecimal amount, String message) {}
     record CloseResult(boolean success, String message) {}
 
@@ -35,6 +60,13 @@ public interface PaymentGateway {
         SUCCESS,
         PENDING,
         CLOSED,
+        UNKNOWN
+    }
+
+    enum RefundState {
+        SUCCESS,
+        PROCESSING,
+        FAILED,
         UNKNOWN
     }
 }
