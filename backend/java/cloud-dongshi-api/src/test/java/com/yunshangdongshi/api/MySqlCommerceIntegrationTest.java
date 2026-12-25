@@ -189,6 +189,13 @@ class MySqlCommerceIntegrationTest {
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
         assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(1, count("SELECT COUNT(*) FROM inventory_ledger WHERE product_id = ?", productA));
+
+        inventoryService.adjust(adminId, villageOne, productA, -19, null, "降至预警阈值");
+        var warnings = inventoryService.listWarnings(adminId, villageOne);
+        assertEquals(1, warnings.size());
+        assertEquals("LOW_STOCK", warnings.get(0).getWarningType());
+        assertEquals(1, warnings.get(0).getAvailableQuantity());
+        assertEquals(2, warnings.get(0).getWarningThreshold().intValue());
     }
 
     private OrderRecord createOrder(int quantity, String idempotencyKey) {

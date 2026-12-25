@@ -3,6 +3,7 @@ package com.yunshangdongshi.inventory.application;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.inventory.domain.InventoryStock;
+import com.yunshangdongshi.inventory.domain.InventoryWarningView;
 import com.yunshangdongshi.inventory.persistence.InventoryMapper;
 import com.yunshangdongshi.organization.application.PermissionService;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,11 @@ public class InventoryService {
         return mapper.list(villageId);
     }
 
+    public List<InventoryWarningView> listWarnings(long userId, Long villageId) {
+        permissionService.requireAccess(userId, "inventory:read", null, villageId, null);
+        return mapper.listWarnings(villageId);
+    }
+
     @Transactional
     public void adjust(long userId, long villageId, long productId, int quantity, Integer warning, String reason) {
         permissionService.requireAccess(userId, "inventory:manage", null, villageId, null);
@@ -42,7 +48,13 @@ public class InventoryService {
         if (beforeQuantity + quantity < 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "库存不能为负数");
         }
-        mapper.addStock(villageId, productId, quantity, warning);
+        if (before == null) {
+            mapper.insertStock(villageId, productId, quantity, warning);
+        } else if (mapper.updateStock(
+                villageId, productId, beforeQuantity + quantity, warning
+        ) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "库存调整状态更新失败");
+        }
         InventoryStock after = mapper.selectForUpdate(productId);
         if (after == null || after.getAvailableQuantity() < 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "库存不能为负数");

@@ -1,6 +1,7 @@
 package com.yunshangdongshi.inventory.persistence;
 
 import com.yunshangdongshi.inventory.domain.InventoryStock;
+import com.yunshangdongshi.inventory.domain.InventoryWarningView;
 import org.apache.ibatis.annotations.*;
 
 import java.time.LocalDateTime;
@@ -13,13 +14,28 @@ public interface InventoryMapper {
             ) VALUES (#{villageId}, #{productId}, #{quantity}, #{warningThreshold})
             ON DUPLICATE KEY UPDATE
                 available_quantity = available_quantity + VALUES(available_quantity),
-                warning_threshold = VALUES(warning_threshold),
+                warning_threshold = COALESCE(VALUES(warning_threshold), warning_threshold),
                 version = version + 1
             """)
-    int addStock(
+    int insertStock(
             @Param("villageId") long villageId,
             @Param("productId") long productId,
             @Param("quantity") int quantity,
+            @Param("warningThreshold") Integer warningThreshold
+    );
+
+    @Update("""
+            UPDATE inventory_stock
+            SET available_quantity = #{availableQuantity},
+                warning_threshold = COALESCE(#{warningThreshold}, warning_threshold),
+                version = version + 1
+            WHERE product_id = #{productId}
+              AND village_id = #{villageId}
+            """)
+    int updateStock(
+            @Param("villageId") long villageId,
+            @Param("productId") long productId,
+            @Param("availableQuantity") int availableQuantity,
             @Param("warningThreshold") Integer warningThreshold
     );
 
@@ -38,6 +54,23 @@ public interface InventoryMapper {
             ORDER BY product_id
             """)
     List<InventoryStock> list(@Param("villageId") Long villageId);
+
+    @Select("""
+            SELECT id, village_id, product_id, available_quantity, reserved_quantity,
+                   warning_threshold,
+                   CASE
+                       WHEN available_quantity = 0 THEN 'SOLD_OUT'
+                       ELSE 'LOW_STOCK'
+                   END AS warning_type
+            FROM inventory_stock
+            WHERE (#{villageId} IS NULL OR village_id = #{villageId})
+              AND (
+                  available_quantity = 0
+                  OR (warning_threshold IS NOT NULL AND available_quantity <= warning_threshold)
+              )
+            ORDER BY available_quantity, product_id
+            """)
+    List<InventoryWarningView> listWarnings(@Param("villageId") Long villageId);
 
     @Update("""
             UPDATE inventory_stock

@@ -4,6 +4,7 @@ import com.yunshangdongshi.common.api.ApiResponse;
 import com.yunshangdongshi.common.request.RequestContext;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.inventory.domain.InventoryStock;
+import com.yunshangdongshi.inventory.domain.InventoryWarningView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.security.core.Authentication;
@@ -27,6 +28,17 @@ public class InventoryController {
     ) {
         return ApiResponse.success(
                 service.list(Long.parseLong(authentication.getName()), villageId),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    @GetMapping("/warnings")
+    public ApiResponse<List<InventoryWarningView>> warnings(
+            Authentication authentication,
+            @RequestParam(required = false) Long villageId
+    ) {
+        return ApiResponse.success(
+                service.listWarnings(Long.parseLong(authentication.getName()), villageId),
                 RequestContext.currentRequestId()
         );
     }

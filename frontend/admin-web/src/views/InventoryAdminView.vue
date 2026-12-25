@@ -14,8 +14,19 @@ interface InventoryStock {
   version: number
 }
 
+interface InventoryWarning {
+  id: number
+  villageId: number
+  productId: number
+  availableQuantity: number
+  reservedQuantity: number
+  warningThreshold: number | null
+  warningType: 'LOW_STOCK' | 'SOLD_OUT'
+}
+
 const villageId = ref(1)
 const stocks = ref<InventoryStock[]>([])
+const warnings = ref<InventoryWarning[]>([])
 const loading = ref(false)
 const adjusting = ref(false)
 const adjustment = reactive({
@@ -28,15 +39,25 @@ const adjustment = reactive({
 async function load() {
   loading.value = true
   try {
-    const response = await httpClient.get<{ data: InventoryStock[] }>('/inventory', {
-      params: { villageId: villageId.value },
-    })
-    stocks.value = response.data.data
+    const [stockResponse, warningResponse] = await Promise.all([
+      httpClient.get<{ data: InventoryStock[] }>('/inventory', {
+        params: { villageId: villageId.value },
+      }),
+      httpClient.get<{ data: InventoryWarning[] }>('/inventory/warnings', {
+        params: { villageId: villageId.value },
+      }),
+    ])
+    stocks.value = stockResponse.data.data
+    warnings.value = warningResponse.data.data
   } catch {
-    ElMessage.error('库存加载失败')
+    ElMessage.error('库存或预警信息加载失败')
   } finally {
     loading.value = false
   }
+}
+
+function warningTypeLabel(type: InventoryWarning['warningType']) {
+  return type === 'SOLD_OUT' ? '已售罄' : '低库存'
 }
 
 async function adjust() {
@@ -77,6 +98,28 @@ onMounted(load)
       <el-button type="primary" :loading="loading" @click="load">查询</el-button>
     </el-form>
 
+    <el-alert
+      v-if="warnings.length"
+      class="warning-summary"
+      type="warning"
+      :closable="false"
+      :title="`当前村有 ${warnings.length} 项库存预警`"
+    />
+
+    <h3 class="section-title">库存预警</h3>
+    <el-table :data="warnings" empty-text="当前村暂无库存预警">
+      <el-table-column prop="productId" label="商品 ID" width="100" />
+      <el-table-column label="预警类型" width="120">
+        <template #default="{ row }">{{ warningTypeLabel(row.warningType) }}</template>
+      </el-table-column>
+      <el-table-column prop="availableQuantity" label="可用库存" width="110" />
+      <el-table-column prop="reservedQuantity" label="预占库存" width="110" />
+      <el-table-column label="预警阈值" width="120">
+        <template #default="{ row }">{{ row.warningThreshold ?? '未配置' }}</template>
+      </el-table-column>
+    </el-table>
+
+    <h3 class="section-title">库存台账</h3>
     <el-table v-loading="loading" :data="stocks" empty-text="当前村暂无库存记录">
       <el-table-column prop="productId" label="商品 ID" width="100" />
       <el-table-column prop="availableQuantity" label="可用库存" />
@@ -113,5 +156,14 @@ onMounted(load)
   display: flex;
   flex-wrap: wrap;
   gap: 12px 24px;
+}
+
+.warning-summary {
+  margin-bottom: 16px;
+}
+
+.section-title {
+  margin: 20px 0 12px;
+  font-size: 16px;
 }
 </style>

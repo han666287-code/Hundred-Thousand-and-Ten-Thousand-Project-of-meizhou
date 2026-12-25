@@ -78,6 +78,37 @@ class InventoryIntegrationTest {
     }
 
     @Test
+    void inventoryWarningsRespectThresholdSoldOutAndVillageScope() {
+        inventoryService.adjust(operatorId, VILLAGE_ONE, PRODUCT_ID, 10, 3, "初始入库");
+        assertTrue(inventoryService.listWarnings(operatorId, VILLAGE_ONE).isEmpty());
+
+        inventoryService.adjust(operatorId, VILLAGE_ONE, PRODUCT_ID, -8, null, "扣减但保留阈值");
+        assertEquals(3, stock("warning_threshold"));
+        var lowStock = inventoryService.listWarnings(operatorId, VILLAGE_ONE);
+        assertEquals(1, lowStock.size());
+        assertEquals("LOW_STOCK", lowStock.get(0).getWarningType());
+        assertEquals(2, lowStock.get(0).getAvailableQuantity());
+
+        LocalDateTime expiresAt = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(15);
+        inventoryService.reserve("ORD-WARN-SOLD-OUT", VILLAGE_ONE, PRODUCT_ID, 2, expiresAt);
+        var soldOut = inventoryService.listWarnings(operatorId, VILLAGE_ONE);
+        assertEquals(1, soldOut.size());
+        assertEquals("SOLD_OUT", soldOut.get(0).getWarningType());
+        assertEquals(0, soldOut.get(0).getAvailableQuantity());
+
+        insertStock(VILLAGE_TWO, 9003L, 1);
+        inventoryService.reserve("ORD-WARN-NO-THRESHOLD", VILLAGE_TWO, 9003L, 1, expiresAt);
+        assertEquals(2, inventoryService.listWarnings(operatorId, null).size());
+
+        long villageOperator = insertUser("USR-INV-WARNING-VILLAGE");
+        grantVillage(villageOperator, VILLAGE_ONE, "inventory:read");
+        assertEquals(1, inventoryService.listWarnings(villageOperator, VILLAGE_ONE).size());
+        BusinessException denied = assertThrows(BusinessException.class,
+                () -> inventoryService.listWarnings(villageOperator, VILLAGE_TWO));
+        assertEquals(ErrorCode.FORBIDDEN, denied.errorCode());
+    }
+
+    @Test
     void concurrentReservationsNeverOversell() throws Exception {
         insertStock(VILLAGE_ONE, PRODUCT_ID, 5);
         int attempts = 12;
