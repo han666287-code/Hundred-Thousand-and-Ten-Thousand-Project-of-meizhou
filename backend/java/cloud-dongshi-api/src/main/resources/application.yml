@@ -23,6 +23,18 @@ mybatis-plus:
     map-underscore-to-camel-case: true
 
 app:
+  payment:
+    provider: ${PAYMENT_PROVIDER:unavailable}
+    timeout-minutes: ${PAYMENT_TIMEOUT_MINUTES:15}
+  product:
+    schedule:
+      enabled: ${PRODUCT_SCHEDULE_ENABLED:true}
+      poll-interval-ms: ${PRODUCT_SCHEDULE_POLL_INTERVAL_MS:60000}
+      initial-delay-ms: ${PRODUCT_SCHEDULE_INITIAL_DELAY_MS:60000}
+  transaction:
+    retry:
+      max-attempts: ${TRANSACTION_RETRY_MAX_ATTEMPTS:3}
+      delay-ms: ${TRANSACTION_RETRY_DELAY_MS:25}
   storage:
     endpoint: ${OBJECT_STORAGE_ENDPOINT:}
     access-key: ${OBJECT_STORAGE_ACCESS_KEY:}
@@ -38,3 +50,4 @@ app:
       issuer: ${JWT_ISSUER:cloud-dongshi}
       access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:PT15M}
       refresh-token-ttl: ${JWT_REFRESH_TOKEN_TTL:P7D}
+

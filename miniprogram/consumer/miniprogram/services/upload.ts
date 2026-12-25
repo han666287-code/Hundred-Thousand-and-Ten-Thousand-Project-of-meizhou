@@ -29,18 +29,35 @@ export async function upload(
       businessId,
     },
   })
-  await putFile(session.uploadUrl, filePath, mimeType)
+  const content = await readFile(filePath)
+  await putFile(session.uploadUrl, content, mimeType)
   return request<UploadedFile>(`/files/${session.uploadNo}/confirm`, { method: 'POST' })
 }
 
-function putFile(url: string, filePath: string, mimeType: string): Promise<void> {
+function readFile(filePath: string): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
-    wx.uploadFile({
-      url,
+    wx.getFileSystemManager().readFile({
       filePath,
-      name: 'file',
+      success(result) {
+        if (result.data instanceof ArrayBuffer) {
+          resolve(result.data)
+        } else {
+          reject(new Error('文件读取结果不是二进制数据'))
+        }
+      },
+      fail: reject,
+    })
+  })
+}
+
+function putFile(url: string, content: ArrayBuffer, mimeType: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    wx.request({
+      url,
+      method: 'PUT',
+      data: content,
       header: { 'Content-Type': mimeType },
-      success(response) {
+      success(response: { statusCode: number; data: unknown }) {
         if (response.statusCode >= 200 && response.statusCode < 300) {
           resolve()
         } else {

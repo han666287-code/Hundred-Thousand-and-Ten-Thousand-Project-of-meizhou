@@ -1,6 +1,7 @@
 package com.yunshangdongshi.identity.domain;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
@@ -17,6 +18,7 @@ public class UserAddress {
     private String city;
     private String district;
     private String detailAddress;
+    @TableField("is_default")
     private boolean defaultAddress;
     private String status;
 
@@ -34,6 +36,10 @@ public class UserAddress {
 
     public String getReceiverMobileLast4() {
         return receiverMobileLast4;
+    }
+
+    public byte[] getReceiverMobileEncrypted() {
+        return receiverMobileEncrypted;
     }
 
     public String getProvince() {

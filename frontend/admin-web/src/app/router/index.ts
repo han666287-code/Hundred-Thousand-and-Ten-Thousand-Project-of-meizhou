@@ -20,6 +20,48 @@ const router = createRouter({
           component: () => import('../../views/ManagementHomeView.vue'),
           props: { title: '平台管理工作台' },
         },
+        {
+          path: 'products',
+          component: () => import('../../views/ProductAdminView.vue'),
+        },
+        {
+          path: 'product-reviews',
+          component: () => import('../../views/ProductModerationView.vue'),
+          meta: { permission: 'product:moderation:review' },
+        },
+        {
+          path: 'dictionaries',
+          component: () => import('../../views/DictionaryAdminView.vue'),
+        },
+        {
+          path: 'reviews',
+          component: () => import('../../views/ReviewAdminView.vue'),
+        },
+        {
+          path: 'inventory',
+          component: () => import('../../views/InventoryAdminView.vue'),
+        },
+        {
+          path: 'orders',
+          component: () => import('../../views/OrderAdminView.vue'),
+        },
+        {
+          path: 'logistics',
+          component: () => import('../../views/LogisticsAdminView.vue'),
+        },
+        {
+          path: 'aftersales',
+          component: () => import('../../views/AftersaleAdminView.vue'),
+        },
+        {
+          path: 'payments',
+          component: () => import('../../views/PaymentConfigView.vue'),
+        },
+        {
+          path: 'freight',
+          component: () => import('../../views/FreightConfigView.vue'),
+          meta: { permission: 'config:read' },
+        },
       ],
     },
     {
@@ -31,6 +73,34 @@ const router = createRouter({
           path: '',
           component: () => import('../../views/ManagementHomeView.vue'),
           props: { title: '村级管理工作台' },
+        },
+        {
+          path: 'products',
+          component: () => import('../../views/ProductAdminView.vue'),
+        },
+        {
+          path: 'dictionaries',
+          component: () => import('../../views/DictionaryAdminView.vue'),
+        },
+        {
+          path: 'reviews',
+          component: () => import('../../views/ReviewAdminView.vue'),
+        },
+        {
+          path: 'inventory',
+          component: () => import('../../views/InventoryAdminView.vue'),
+        },
+        {
+          path: 'orders',
+          component: () => import('../../views/OrderAdminView.vue'),
+        },
+        {
+          path: 'logistics',
+          component: () => import('../../views/LogisticsAdminView.vue'),
+        },
+        {
+          path: 'aftersales',
+          component: () => import('../../views/AftersaleAdminView.vue'),
         },
       ],
     },
@@ -77,3 +147,6 @@ router.beforeEach(async (to) => {
 })
 
 export default router
+
+
+

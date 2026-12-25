@@ -1,0 +1,190 @@
+package com.yunshangdongshi.payment.application;
+
+import com.yunshangdongshi.common.error.BusinessException;
+import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.order.application.OrderService;
+import com.yunshangdongshi.organization.application.PermissionService;
+import com.yunshangdongshi.payment.domain.PaymentPlanRecord;
+import com.yunshangdongshi.payment.persistence.PaymentMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class PaymentRecoveryService {
+    private final PaymentMapper mapper;
+    private final PaymentGateway gateway;
+    private final OrderService orderService;
+    private final PermissionService permissionService;
+    private final TransactionTemplate transactionTemplate;
+    private final int timeoutMinutes;
+
+    public PaymentRecoveryService(
+            PaymentMapper mapper,
+            PaymentGateway gateway,
+            OrderService orderService,
+            PermissionService permissionService,
+            PlatformTransactionManager transactionManager,
+            @Value("${app.payment.timeout-minutes:15}") int timeoutMinutes
+    ) {
+        this.mapper = mapper;
+        this.gateway = gateway;
+        this.orderService = orderService;
+        this.permissionService = permissionService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.timeoutMinutes = timeoutMinutes;
+    }
+
+    public RecoveryResult verifyExpiredPayment(String paymentPlanNo) {
+        RecoveryResult result = transactionTemplate.execute(status -> processPlan(paymentPlanNo));
+        if (result == null) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "支付核实未返回结果");
+        }
+        return result;
+    }
+
+    public RecoverySummary verifyExpiredPayments(long operatorUserId, int limit) {
+        requirePaymentManage(operatorUserId);
+        int size = Math.min(Math.max(limit, 1), 200);
+        LocalDateTime cutoff = mapper.currentTimestamp().minusMinutes(timeoutMinutes);
+        List<PaymentPlanRecord> plans = mapper.selectExpiredPendingPlans(cutoff, size);
+        int recovered = 0;
+        int closed = 0;
+        int pending = 0;
+        int unknown = 0;
+        int skipped = 0;
+        for (PaymentPlanRecord plan : plans) {
+            RecoveryResult result = transactionTemplate.execute(status -> processPlan(plan.paymentPlanNo()));
+            if (result == null) {
+                unknown++;
+                continue;
+            }
+            switch (result.state()) {
+                case RECOVERED -> recovered++;
+                case CLOSED -> closed++;
+                case PENDING -> pending++;
+                case UNKNOWN -> unknown++;
+                case SKIPPED -> skipped++;
+            }
+        }
+        return new RecoverySummary(plans.size(), recovered, closed, pending, unknown, skipped);
+    }
+
+    public List<PaymentMapper.PaymentExceptionRecord> listExceptions(long operatorUserId, String status, int limit) {
+        requirePaymentManage(operatorUserId);
+        String normalizedStatus = status == null || status.isBlank() ? null : status.trim();
+        return mapper.selectExceptions(normalizedStatus, Math.min(Math.max(limit, 1), 200));
+    }
+
+    public void resolveException(long operatorUserId, String exceptionNo, String resolution) {
+        requirePaymentManage(operatorUserId);
+        if (resolution == null || resolution.isBlank()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "处理说明不能为空");
+        }
+        if (mapper.resolveException(exceptionNo, resolution.trim()) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "支付异常单不存在或已处理");
+        }
+    }
+
+    private RecoveryResult processPlan(String paymentPlanNo) {
+        PaymentPlanRecord plan = mapper.selectPlan(paymentPlanNo);
+        if (plan == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (!"PENDING".equals(plan.status())) {
+            return new RecoveryResult(paymentPlanNo, RecoveryState.SKIPPED, "支付计划状态为 " + plan.status());
+        }
+        LocalDateTime createdAt = mapper.selectPlanCreatedAt(paymentPlanNo);
+        LocalDateTime now = mapper.currentTimestamp();
+        if (createdAt != null && createdAt.plusMinutes(timeoutMinutes).isAfter(now)) {
+            return new RecoveryResult(paymentPlanNo, RecoveryState.SKIPPED, "支付计划尚未到核实时间");
+        }
+        String channelTransactionNo = mapper.selectChannelTransactionNo(paymentPlanNo);
+        PaymentGateway.QueryResult queryResult;
+        try {
+            queryResult = gateway.query(plan.orderNo(), channelTransactionNo);
+        } catch (RuntimeException exception) {
+            recordException(plan, channelTransactionNo, "CHANNEL_QUERY_FAILED", exception.getMessage());
+            return new RecoveryResult(paymentPlanNo, RecoveryState.UNKNOWN, "渠道查询失败，未释放订单");
+        }
+        if (queryResult == null || queryResult.state() == null
+                || queryResult.state() == PaymentGateway.PaymentState.UNKNOWN) {
+            recordException(plan, channelTransactionNo, "CHANNEL_STATE_UNKNOWN",
+                    queryResult == null ? null : queryResult.message());
+            return new RecoveryResult(paymentPlanNo, RecoveryState.UNKNOWN, "渠道状态未知，未释放订单");
+        }
+        if (queryResult.state() == PaymentGateway.PaymentState.PENDING) {
+            return new RecoveryResult(paymentPlanNo, RecoveryState.PENDING, "渠道仍待支付");
+        }
+        if (queryResult.state() == PaymentGateway.PaymentState.SUCCESS) {
+            if (queryResult.amount() == null || queryResult.amount().compareTo(plan.amount()) != 0) {
+                recordException(plan, channelTransactionNo, "AMOUNT_MISMATCH", "渠道金额与支付计划不一致");
+                return new RecoveryResult(paymentPlanNo, RecoveryState.UNKNOWN, "渠道金额不一致，未释放订单");
+            }
+            mapper.markTransactionSuccess(channelTransactionNo, "query:" + queryResult.message());
+            if (mapper.markPlanPaid(paymentPlanNo) == 1) {
+                if (orderService.markPaid(plan.orderNo(), queryResult.amount())) {
+                    return new RecoveryResult(
+                            paymentPlanNo, RecoveryState.RECOVERED, "渠道已成功，已恢复支付状态"
+                    );
+                }
+                recordException(
+                        plan,
+                        channelTransactionNo,
+                        "LATE_PAYMENT_SUCCESS",
+                        "渠道成功时订单已取消，需人工核对退款"
+                );
+                return new RecoveryResult(
+                        paymentPlanNo, RecoveryState.UNKNOWN, "渠道成功但订单已取消，需人工核对"
+                );
+            }
+            recordException(plan, channelTransactionNo, "PAYMENT_STATE_CONFLICT", "渠道成功但支付计划状态更新失败");
+            return new RecoveryResult(paymentPlanNo, RecoveryState.UNKNOWN, "支付状态冲突，需人工核对");
+        }
+        if (mapper.markPlanClosed(paymentPlanNo) == 1) {
+            orderService.cancel(plan.orderNo(), "支付超时且渠道已关闭");
+            return new RecoveryResult(paymentPlanNo, RecoveryState.CLOSED, "渠道已关闭，订单已取消并释放库存");
+        }
+        return new RecoveryResult(paymentPlanNo, RecoveryState.SKIPPED, "支付计划状态已变化");
+    }
+
+    private void recordException(
+            PaymentPlanRecord plan,
+            String channelTransactionNo,
+            String type,
+            String payload
+    ) {
+        String safePayload = payload == null ? null : payload.substring(0, Math.min(payload.length(), 500));
+        mapper.insertException(
+                "PEX-" + UUID.randomUUID(),
+                plan.orderNo(),
+                plan.paymentPlanNo(),
+                channelTransactionNo,
+                type,
+                safePayload
+        );
+    }
+
+    private void requirePaymentManage(long operatorUserId) {
+        permissionService.requireAccess(operatorUserId, "payment:manage", null, null, null);
+    }
+
+    public enum RecoveryState {
+        RECOVERED,
+        CLOSED,
+        PENDING,
+        UNKNOWN,
+        SKIPPED
+    }
+
+    public record RecoveryResult(String paymentPlanNo, RecoveryState state, String message) {
+    }
+
+    public record RecoverySummary(int checked, int recovered, int closed, int pending, int unknown, int skipped) {
+    }
+}

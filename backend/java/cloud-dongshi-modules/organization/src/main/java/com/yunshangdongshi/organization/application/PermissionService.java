@@ -7,7 +7,9 @@ import com.yunshangdongshi.organization.persistence.AccessQueryMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 public class PermissionService {
@@ -62,6 +64,44 @@ public class PermissionService {
         }
     }
 
+    public VillageAccessScope villageAccessScope(long userId, String permissionCode) {
+        if (!permissionCodes(userId).contains(permissionCode)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        List<DataScopeRow> scopes = queryMapper.selectScopes(userId).stream()
+                .filter(scope -> scope.getPermissionCode() == null
+                        || scope.getPermissionCode().isBlank()
+                        || permissionCode.equals(scope.getPermissionCode()))
+                .toList();
+        boolean platformDenied = scopes.stream().anyMatch(scope ->
+                "DENY".equals(scope.getEffect()) && "PLATFORM".equals(scope.getScopeType())
+        );
+        if (platformDenied) {
+            return new VillageAccessScope(false, List.of(), List.of());
+        }
+        Set<Long> denied = new LinkedHashSet<>();
+        Set<Long> allowed = new LinkedHashSet<>();
+        boolean allVillages = false;
+        for (DataScopeRow scope : scopes) {
+            if ("PLATFORM".equals(scope.getScopeType()) && "ALLOW".equals(scope.getEffect())) {
+                allVillages = true;
+            } else if ("VILLAGE".equals(scope.getScopeType())
+                    && scope.getTargetVillageId() != null) {
+                if ("DENY".equals(scope.getEffect())) {
+                    denied.add(scope.getTargetVillageId());
+                } else if ("ALLOW".equals(scope.getEffect())) {
+                    allowed.add(scope.getTargetVillageId());
+                }
+            }
+        }
+        allowed.removeAll(denied);
+        return new VillageAccessScope(
+                allVillages,
+                allVillages ? List.of() : List.copyOf(allowed),
+                List.copyOf(denied)
+        );
+    }
+
     private boolean scopeMatches(
             DataScopeRow scope,
             long userId,
@@ -81,5 +121,12 @@ public class PermissionService {
                     && scope.getTargetOrganizationId() == null;
             default -> false;
         };
+    }
+
+    public record VillageAccessScope(
+            boolean allVillages,
+            List<Long> allowedVillageIds,
+            List<Long> deniedVillageIds
+    ) {
     }
 }

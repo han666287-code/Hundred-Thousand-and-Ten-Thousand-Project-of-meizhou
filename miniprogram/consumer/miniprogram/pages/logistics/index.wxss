@@ -1,0 +1,9 @@
+.page { padding: 24rpx; }
+.query { display: flex; gap: 16rpx; align-items: center; }
+.input { flex: 1; padding: 16rpx 20rpx; border: 1rpx solid #dcdfe6; border-radius: 8rpx; }
+.message { margin-top: 20rpx; color: #909399; }
+.card { margin-top: 24rpx; padding: 20rpx; border: 1rpx solid #e4e7ed; border-radius: 8rpx; background: #fff; }
+.row { margin-bottom: 10rpx; }
+.empty { color: #909399; font-size: 26rpx; }
+.track { margin-top: 12rpx; padding-top: 12rpx; border-top: 1rpx solid #f0f2f5; }
+.time { color: #909399; font-size: 24rpx; }

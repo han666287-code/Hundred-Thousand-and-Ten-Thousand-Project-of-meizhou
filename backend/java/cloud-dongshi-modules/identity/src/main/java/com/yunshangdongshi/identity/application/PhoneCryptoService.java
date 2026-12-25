@@ -61,6 +61,23 @@ public class PhoneCryptoService {
         }
     }
 
+    public String decrypt(byte[] encrypted) {
+        if (encrypted == null || encrypted.length <= GCM_IV_LENGTH) {
+            throw new IllegalStateException("Encrypted phone data is invalid");
+        }
+        try {
+            byte[] iv = new byte[GCM_IV_LENGTH];
+            System.arraycopy(encrypted, 0, iv, 0, GCM_IV_LENGTH);
+            byte[] ciphertext = new byte[encrypted.length - GCM_IV_LENGTH];
+            System.arraycopy(encrypted, GCM_IV_LENGTH, ciphertext, 0, ciphertext.length);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey, new GCMParameterSpec(GCM_TAG_BITS, iv));
+            return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to decrypt phone", exception);
+        }
+    }
+
     public static String sha256(String value) {
         try {
             return HexFormat.of().formatHex(

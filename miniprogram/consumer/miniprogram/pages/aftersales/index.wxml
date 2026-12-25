@@ -1,0 +1,59 @@
+<view class="page">
+  <view class="section-title">申请售后</view>
+  <view class="query">
+    <input class="input" placeholder="订单号" value="{{orderNo}}" bindinput="onOrderNoInput" />
+    <button size="mini" bindtap="loadItems">查询明细</button>
+  </view>
+  <view wx:if="{{items.length}}">
+    <picker mode="selector" range="{{items}}" range-key="productName" value="{{itemIndex}}" bindchange="onItemChange">
+      <view class="picker">商品：{{items[itemIndex].productName}} × {{items[itemIndex].quantity}}</view>
+    </picker>
+    <picker mode="selector" range="{{types}}" value="{{typeIndex}}" bindchange="onTypeChange">
+      <view class="picker">类型：{{types[typeIndex]}}</view>
+    </picker>
+    <textarea class="textarea" placeholder="请填写售后原因" value="{{reason}}" bindinput="onReasonInput" />
+    <view class="evidence-box">
+      <view>凭证：已上传 {{evidenceFileNos.length}} 份，{{evidenceHasImage ? '包含图片' : '需至少一张图片'}}</view>
+      <button size="mini" loading="{{uploadingEvidence}}" bindtap="chooseEvidence">添加图片/视频</button>
+      <button wx:if="{{evidenceFileNos.length}}" size="mini" bindtap="clearEvidence">清空凭证</button>
+    </view>
+    <button type="primary" loading="{{submitting}}" bindtap="submitAftersale">提交售后申请</button>
+  </view>
+  <view wx:if="{{message}}" class="message">{{message}}</view>
+
+  <view class="section-title">我的售后</view>
+  <view wx:for="{{records}}" wx:key="aftersaleNo" class="card">
+    <view>{{item.aftersaleNo}}</view>
+    <view>{{item.orderNo}} · {{item.aftersaleType}} · {{item.status}}</view>
+    <view wx:if="{{item.duplicateRiskStatus === 'SUSPECTED'}}" class="risk">凭证疑似重复，等待人工核查</view>
+    <view wx:if="{{item.duplicateRiskStatus === 'CLEARED'}}" class="result">重复风险已排除</view>
+    <view wx:if="{{item.disputeStatus === 'OPEN'}}" class="risk">处理结果异议待协调</view>
+    <view class="reason">{{item.reason}}</view>
+    <view wx:if="{{item.resolutionSummary}}" class="result">处理结果：{{item.resolutionSummary}}</view>
+    <view wx:if="{{item.compensationAmount}}" class="result">补偿金额：¥{{item.compensationAmount}}</view>
+    <button
+      wx:if="{{item.status === 'PENDING' || item.status === 'WAITING_SUPPLEMENT'}}"
+      class="secondary-button"
+      size="mini"
+      data-aftersale-no="{{item.aftersaleNo}}"
+      bindtap="withdrawAftersale"
+    >撤销售后</button>
+    <button
+      wx:if="{{item.status === 'WAITING_SUPPLEMENT'}}"
+      class="supplement-button"
+      type="primary"
+      size="mini"
+      data-aftersale-no="{{item.aftersaleNo}}"
+      bindtap="supplementEvidence"
+    >补充凭证</button>
+    <button
+      wx:if="{{item.status === 'COMPLETED' && !item.userConfirmed && item.disputeStatus !== 'OPEN'}}"
+      class="confirm-button"
+      type="primary"
+      size="mini"
+      data-aftersale-no="{{item.aftersaleNo}}"
+      bindtap="confirmResult"
+    >确认处理结果</button>
+  </view>
+  <view wx:if="{{!records.length}}" class="empty">暂无售后记录</view>
+</view>

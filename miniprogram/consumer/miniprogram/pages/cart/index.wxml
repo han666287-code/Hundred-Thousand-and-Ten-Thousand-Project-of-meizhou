@@ -1,0 +1,94 @@
+<view class="page">
+  <view class="toolbar">
+    <button
+      class="select-all"
+      disabled="{{!hasValidItems || mutating}}"
+      bindtap="toggleAll"
+    >
+      <checkbox checked="{{allValidSelected}}" disabled="{{!hasValidItems || mutating}}" />
+      <text>全选</text>
+    </button>
+    <button
+      class="text-button"
+      disabled="{{!selectedIds.length || mutating}}"
+      bindtap="removeSelected"
+    >
+      {{selectedDeleteText}}
+    </button>
+  </view>
+
+  <view wx:if="{{message}}" class="message">{{message}}</view>
+  <view wx:if="{{loading && !items.length}}" class="empty">购物车加载中</view>
+  <view wx:elif="{{!loading && !items.length}}" class="empty">当前村庄购物车为空</view>
+
+  <view
+    wx:for="{{items}}"
+    wx:key="id"
+    class="item {{item.valid ? '' : 'invalid'}}"
+  >
+    <checkbox-group
+      class="select-box"
+      data-id="{{item.id}}"
+      bindchange="toggleItem"
+    >
+      <checkbox
+        value="{{item.id}}"
+        checked="{{item.selected}}"
+        disabled="{{!item.valid && !item.selected}}"
+      />
+    </checkbox-group>
+
+    <view class="item-main">
+      <view class="item-head">
+        <view class="item-name">{{item.displayName}}</view>
+        <button
+          class="text-button delete-button"
+          data-id="{{item.id}}"
+          disabled="{{mutating}}"
+          bindtap="removeItem"
+        >
+          删除
+        </button>
+      </view>
+
+      <view class="price-line">
+        最新价 {{item.currentPriceText}} · 小计 {{item.subtotalText}}
+      </view>
+      <view class="price-change {{item.priceChangeClass}}">
+        {{item.priceChangeText}}
+      </view>
+      <view wx:if="{{!item.valid}}" class="invalid-reason">
+        {{item.invalidReason}}
+      </view>
+
+      <view class="item-actions">
+        <view class="quantity-control">
+          <button
+            class="quantity-button"
+            data-id="{{item.id}}"
+            data-delta="{{-1}}"
+            disabled="{{mutating || item.quantity <= 1}}"
+            bindtap="changeQuantity"
+          >
+            -
+          </button>
+          <text class="quantity">{{item.quantity}}</text>
+          <button
+            class="quantity-button"
+            data-id="{{item.id}}"
+            data-delta="{{1}}"
+            disabled="{{mutating}}"
+            bindtap="changeQuantity"
+          >
+            +
+          </button>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{items.length}}" class="summary">
+    <text>可结算已选 {{checkoutCount}} 件</text>
+    <text class="summary-amount">{{checkoutTotalText}}</text>
+  </view>
+</view>

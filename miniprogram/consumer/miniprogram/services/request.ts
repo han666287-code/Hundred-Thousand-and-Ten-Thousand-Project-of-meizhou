@@ -1,6 +1,17 @@
 import { accessToken, clearSession, refreshToken, saveTokens } from './session'
 
-const API_BASE_URL = 'https://api.example.invalid/api/v1'
+const API_BASE_URL = resolveApiBaseUrl()
+
+function resolveApiBaseUrl(): string {
+  try {
+    if (wx.getAccountInfoSync().miniProgram.envVersion === 'develop') {
+      return 'http://127.0.0.1:8080/api/v1'
+    }
+  } catch {
+    // fall through to non-development placeholder
+  }
+  return 'https://api.example.invalid/api/v1'
+}
 
 interface ApiEnvelope<T> {
   code: string
@@ -77,3 +88,4 @@ async function refreshAccessToken(): Promise<void> {
 export function logoutLocally(): void {
   clearSession()
 }
+

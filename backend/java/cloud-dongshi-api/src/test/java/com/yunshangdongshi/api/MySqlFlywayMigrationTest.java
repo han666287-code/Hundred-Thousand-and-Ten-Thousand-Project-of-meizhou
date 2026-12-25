@@ -7,6 +7,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @EnabledIfEnvironmentVariable(named = "MYSQL_TEST_URL", matches = ".+")
@@ -17,17 +18,26 @@ class MySqlFlywayMigrationTest {
                 .toAbsolutePath()
                 .normalize();
 
-        var result = Flyway.configure()
+        Flyway flyway = Flyway.configure()
                 .dataSource(
                         System.getenv("MYSQL_TEST_URL"),
                         System.getenv("MYSQL_TEST_USERNAME"),
                         System.getenv("MYSQL_TEST_PASSWORD")
                 )
                 .locations("filesystem:" + migrations)
-                .load()
-                .migrate();
+                .load();
+
+        var result = flyway.migrate();
 
         assertTrue(result.success);
-        assertEquals("4", result.targetSchemaVersion);
+        var current = flyway.info().current();
+        assertNotNull(current);
+        assertEquals("18", current.getVersion().getVersion());
     }
 }
+
+
+
+
+
+
