@@ -17,6 +17,8 @@ import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
 import com.yunshangdongshi.system.application.ConfigService;
 import com.yunshangdongshi.system.domain.ConfigRecord;
+import com.yunshangdongshi.wallet.application.TeacherWalletBatchService;
+import com.yunshangdongshi.wallet.application.TeacherWalletMigrationService;
 import com.yunshangdongshi.wallet.application.TeacherWalletQueryService;
 import com.yunshangdongshi.wallet.application.TeacherWalletService;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +41,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -93,6 +96,12 @@ class MySqlCommerceIntegrationTest {
 
     @Autowired
     private TeacherWalletQueryService teacherWalletQueryService;
+
+    @Autowired
+    private TeacherWalletBatchService teacherWalletBatchService;
+
+    @Autowired
+    private TeacherWalletMigrationService teacherWalletMigrationService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -455,6 +464,80 @@ class MySqlCommerceIntegrationTest {
         assertTrue(teacherWalletQueryService.reconcile(adminId, teacherId).balanced());
     }
 
+    @Test
+    void teacherWalletBatchAndMigrationWorkOnMysql() {
+        long sourceTeacher = insertTeacherProfile(buyerId, "T-MYSQL-BATCH-SOURCE");
+        long targetUserId = insertUser("USR-MYSQL-WALLET-TARGET");
+        long targetTeacher = insertTeacherProfile(
+                targetUserId, "T-MYSQL-BATCH-TARGET"
+        );
+        var preview = teacherWalletBatchService.preview(
+                adminId,
+                "mysql-batch-idempotency-1",
+                new TeacherWalletBatchService.BatchRequest(
+                        1L,
+                        "MySQL 批量发放",
+                        List.of(new TeacherWalletBatchService.IssueRowRequest(
+                                sourceTeacher, new BigDecimal("8.00")
+                        ))
+                )
+        );
+        var confirmed = teacherWalletBatchService.confirm(
+                adminId, preview.batch().getBatchNo()
+        );
+        assertEquals("COMPLETED", confirmed.batch().getStatus());
+        assertEquals(1, confirmed.batch().getSuccessRows());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM teacher_wallet_ledger WHERE teacher_id = ?",
+                sourceTeacher
+        ));
+
+        var migration = teacherWalletMigrationService.migrate(
+                adminId,
+                new TeacherWalletMigrationService.MigrationRequest(
+                        sourceTeacher,
+                        targetTeacher,
+                        new BigDecimal("3.00"),
+                        "MYSQL-MIGRATION-001",
+                        "MySQL 教师账号迁移"
+                )
+        );
+        assertFalse(migration.replayed());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM teacher_wallet_transfer "
+                        + "WHERE migration_no = 'MYSQL-MIGRATION-001'"
+        ));
+        assertEquals(2, count(
+                """
+                SELECT COUNT(*) FROM teacher_wallet_ledger
+                WHERE business_type = 'ACCOUNT_MIGRATION'
+                  AND business_no = 'MYSQL-MIGRATION-001'
+                """
+        ));
+        assertTrue(teacherWalletQueryService.reconcile(
+                adminId, sourceTeacher
+        ).balanced());
+        assertTrue(teacherWalletQueryService.reconcile(
+                adminId, targetTeacher
+        ).balanced());
+        var replay = teacherWalletMigrationService.migrate(
+                adminId,
+                new TeacherWalletMigrationService.MigrationRequest(
+                        sourceTeacher,
+                        targetTeacher,
+                        new BigDecimal("3.00"),
+                        "MYSQL-MIGRATION-001",
+                        "MySQL 教师账号迁移"
+                )
+        );
+        assertTrue(replay.replayed());
+        assertEquals(3, count(
+                "SELECT COUNT(*) FROM teacher_wallet_ledger WHERE teacher_id IN (?, ?)",
+                sourceTeacher,
+                targetTeacher
+        ));
+    }
+
     private OrderRecord createPaidOrder(
             int quantity,
             String orderIdempotencyKey,
@@ -533,6 +616,11 @@ class MySqlCommerceIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM teacher_wallet_exception");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_correction");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_transfer");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_issue_item");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_issue_batch");
         jdbcTemplate.update("DELETE FROM teacher_wallet_ledger");
         jdbcTemplate.update("DELETE FROM teacher_wallet_account");
         jdbcTemplate.update("DELETE FROM logistics_exception");

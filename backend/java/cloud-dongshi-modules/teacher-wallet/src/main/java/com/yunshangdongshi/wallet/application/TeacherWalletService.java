@@ -15,23 +15,21 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @Service
 public class TeacherWalletService {
-    private static final BigDecimal MAX_AMOUNT = new BigDecimal("9999999999.99");
-    private static final Pattern BUSINESS_TYPE =
-            Pattern.compile("^[A-Z][A-Z0-9_]{0,31}$");
-
     private final TeacherWalletMapper mapper;
     private final TeacherDirectoryService teacherDirectory;
+    private final WalletCommandValidator validator;
 
     public TeacherWalletService(
             TeacherWalletMapper mapper,
-            TeacherDirectoryService teacherDirectory
+            TeacherDirectoryService teacherDirectory,
+            WalletCommandValidator validator
     ) {
         this.mapper = mapper;
         this.teacherDirectory = teacherDirectory;
+        this.validator = validator;
     }
 
     @Transactional
@@ -64,21 +62,42 @@ public class TeacherWalletService {
         return apply(teacherId, EntryType.REFUND, command);
     }
 
+    @Transactional
+    public WalletOperationResult transferOut(long teacherId, WalletCommand command) {
+        return apply(teacherId, EntryType.TRANSFER_OUT, command);
+    }
+
+    @Transactional
+    public WalletOperationResult transferIn(long teacherId, WalletCommand command) {
+        return apply(teacherId, EntryType.TRANSFER_IN, command);
+    }
+
+    @Transactional
+    public WalletOperationResult correctionCredit(long teacherId, WalletCommand command) {
+        return apply(teacherId, EntryType.CORRECTION_CREDIT, command);
+    }
+
+    @Transactional
+    public WalletOperationResult correctionDebit(long teacherId, WalletCommand command) {
+        return apply(teacherId, EntryType.CORRECTION_DEBIT, command);
+    }
+
     private WalletOperationResult apply(
             long teacherId,
             EntryType entryType,
             WalletCommand command
     ) {
         TeacherIdentityRecord teacher = teacherDirectory.requireById(teacherId);
-        if ("CLOSED".equals(teacher.status())) {
+        if ("CLOSED".equals(teacher.status())
+                && entryType != EntryType.TRANSFER_OUT) {
             throw new BusinessException(ErrorCode.CONFLICT, "教师身份已关闭");
         }
-        if (entryType != EntryType.ISSUE && !"ACTIVE".equals(teacher.status())) {
+        if (requiresActive(entryType) && !"ACTIVE".equals(teacher.status())) {
             throw new BusinessException(
                     ErrorCode.CONFLICT, "教师身份尚未激活，不能使用虚拟币"
             );
         }
-        ValidatedCommand input = validate(command);
+        WalletCommandValidator.ValidatedCommand input = validator.validate(command);
         WalletAccountRecord account = lockedAccount(teacher);
         if (!"ACTIVE".equals(account.status())) {
             throw new BusinessException(ErrorCode.CONFLICT, "虚拟币账户状态异常");
@@ -215,56 +234,29 @@ public class TeacherWalletService {
         }
     }
 
+    private boolean requiresActive(EntryType entryType) {
+        return entryType != EntryType.ISSUE
+                && entryType != EntryType.TRANSFER_IN
+                && entryType != EntryType.TRANSFER_OUT
+                && entryType != EntryType.CORRECTION_CREDIT;
+    }
+
     private BigDecimal deltaAvailable(EntryType entryType, BigDecimal amount) {
         return switch (entryType) {
-            case ISSUE, REFUND, RELEASE -> amount;
-            case FREEZE, CONSUME -> amount.negate();
+            case ISSUE, REFUND, RELEASE, TRANSFER_IN, CORRECTION_CREDIT -> amount;
+            case FREEZE, CONSUME, TRANSFER_OUT, CORRECTION_DEBIT -> amount.negate();
             case CONFIRM -> BigDecimal.ZERO.setScale(2);
         };
     }
 
     private BigDecimal deltaFrozen(EntryType entryType, BigDecimal amount) {
         return switch (entryType) {
-            case ISSUE, REFUND, CONSUME -> BigDecimal.ZERO.setScale(2);
+            case ISSUE, REFUND, CONSUME, TRANSFER_OUT, TRANSFER_IN,
+                    CORRECTION_CREDIT, CORRECTION_DEBIT ->
+                    BigDecimal.ZERO.setScale(2);
             case FREEZE -> amount;
             case CONFIRM, RELEASE -> amount.negate();
         };
-    }
-
-    private ValidatedCommand validate(WalletCommand command) {
-        if (command == null || command.amount() == null) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "虚拟币金额不能为空");
-        }
-        BigDecimal amount = command.amount();
-        if (amount.signum() <= 0 || amount.scale() > 2 || amount.compareTo(MAX_AMOUNT) > 0) {
-            throw new BusinessException(
-                    ErrorCode.BAD_REQUEST, "虚拟币金额必须为正数且最多两位小数"
-            );
-        }
-        String businessType = required(command.businessType(), "业务类型", 32);
-        if (!BUSINESS_TYPE.matcher(businessType).matches()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "业务类型格式不合法");
-        }
-        String businessNo = required(command.businessNo(), "业务编号", 100);
-        String reason = required(command.reason(), "变动原因", 500);
-        return new ValidatedCommand(
-                amount.setScale(2),
-                businessType,
-                businessNo,
-                reason,
-                command.operatorUserId()
-        );
-    }
-
-    private String required(String value, String fieldName, int maxLength) {
-        if (value == null || value.isBlank()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, fieldName + "不能为空");
-        }
-        String normalized = value.trim();
-        if (normalized.length() > maxLength) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, fieldName + "过长");
-        }
-        return normalized;
     }
 
     private enum EntryType {
@@ -273,16 +265,11 @@ public class TeacherWalletService {
         FREEZE,
         CONFIRM,
         RELEASE,
-        REFUND
-    }
-
-    private record ValidatedCommand(
-            BigDecimal amount,
-            String businessType,
-            String businessNo,
-            String reason,
-            Long operatorUserId
-    ) {
+        REFUND,
+        TRANSFER_OUT,
+        TRANSFER_IN,
+        CORRECTION_CREDIT,
+        CORRECTION_DEBIT
     }
 
     public record WalletCommand(

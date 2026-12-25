@@ -44,7 +44,12 @@ import com.yunshangdongshi.system.application.ConfigService;
 import com.yunshangdongshi.system.application.SensitiveWordService;
 import com.yunshangdongshi.system.domain.ConfigRecord;
 import com.yunshangdongshi.system.domain.SensitiveWordRuleRecord;
+import com.yunshangdongshi.wallet.application.TeacherWalletBatchService;
+import com.yunshangdongshi.wallet.application.TeacherWalletCorrectionService;
+import com.yunshangdongshi.wallet.application.TeacherWalletExceptionService;
+import com.yunshangdongshi.wallet.application.TeacherWalletMigrationService;
 import com.yunshangdongshi.wallet.application.TeacherWalletQueryService;
+import com.yunshangdongshi.wallet.application.TeacherWalletReportService;
 import com.yunshangdongshi.wallet.application.TeacherWalletService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -176,6 +181,21 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private TeacherWalletQueryService teacherWalletQueryService;
+
+    @Autowired
+    private TeacherWalletBatchService teacherWalletBatchService;
+
+    @Autowired
+    private TeacherWalletMigrationService teacherWalletMigrationService;
+
+    @Autowired
+    private TeacherWalletCorrectionService teacherWalletCorrectionService;
+
+    @Autowired
+    private TeacherWalletExceptionService teacherWalletExceptionService;
+
+    @Autowired
+    private TeacherWalletReportService teacherWalletReportService;
 
     @Autowired
     private ReviewService reviewService;
@@ -2123,6 +2143,231 @@ class CommerceFlowIntegrationTest {
     }
 
     @Test
+    void teacherWalletIssueBatchIsIdempotentAndRecordsRowFailures() {
+        long teacherOne = insertTeacherProfile(buyerId, "T-BATCH-ONE", "ACTIVE");
+        long teacherTwo = insertTeacherProfile(otherUserId, "T-BATCH-TWO", "ACTIVE");
+        var request = new TeacherWalletBatchService.BatchRequest(
+                1L,
+                "批量发放验收",
+                List.of(
+                        new TeacherWalletBatchService.IssueRowRequest(
+                                teacherOne, new BigDecimal("12.34")
+                        ),
+                        new TeacherWalletBatchService.IssueRowRequest(
+                                teacherTwo, new BigDecimal("5.00")
+                        )
+                )
+        );
+        var preview = teacherWalletBatchService.preview(
+                adminId, "batch-idempotency-1", request
+        );
+        assertEquals("PREVIEWED", preview.batch().getStatus());
+        assertEquals(2, preview.batch().getValidRows());
+        assertEquals(0, preview.batch().getInvalidRows());
+        assertEquals(2, preview.items().size());
+        var replay = teacherWalletBatchService.preview(
+                adminId, "batch-idempotency-1", request
+        );
+        assertEquals(preview.batch().getBatchNo(), replay.batch().getBatchNo());
+        assertEquals(1, count("SELECT COUNT(*) FROM teacher_wallet_issue_batch"));
+        assertEquals(0, count("SELECT COUNT(*) FROM teacher_wallet_account"));
+
+        jdbcTemplate.update(
+                "UPDATE identity_teacher_profile SET status = 'CLOSED' WHERE id = ?",
+                teacherTwo
+        );
+        var confirmed = teacherWalletBatchService.confirm(
+                adminId, preview.batch().getBatchNo()
+        );
+        assertEquals("COMPLETED_WITH_ERRORS", confirmed.batch().getStatus());
+        assertEquals(1, confirmed.batch().getSuccessRows());
+        assertEquals(1, confirmed.batch().getFailedRows());
+        assertEquals("SUCCESS", confirmed.items().stream()
+                .filter(item -> item.rowNo() == 1)
+                .findFirst().orElseThrow().resultStatus());
+        assertEquals("FAILED", confirmed.items().stream()
+                .filter(item -> item.rowNo() == 2)
+                .findFirst().orElseThrow().resultStatus());
+        assertAmount("12.34", teacherWalletQueryService.myWallet(buyerId).availableBalance());
+
+        var replayConfirm = teacherWalletBatchService.confirm(
+                adminId, preview.batch().getBatchNo()
+        );
+        assertEquals(confirmed.batch().getSuccessRows(), replayConfirm.batch().getSuccessRows());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM teacher_wallet_ledger WHERE teacher_id = ? "
+                        + "AND business_type = 'ISSUE_BATCH'",
+                teacherOne
+        ));
+        var openExceptions = teacherWalletExceptionService.list(
+                adminId, 1L, "OPEN", 50
+        );
+        assertEquals(1, openExceptions.size());
+        assertEquals("ISSUE_FAILED", openExceptions.get(0).exceptionCode());
+        var resolved = teacherWalletExceptionService.resolve(
+                adminId, openExceptions.get(0).exceptionNo(), "已核对教师关闭原因"
+        );
+        assertEquals("RESOLVED", resolved.status());
+    }
+
+    @Test
+    void teacherWalletMigrationAndCorrectionArePairedAndReviewed() {
+        long sourceTeacher = insertTeacherProfile(buyerId, "T-MIGRATE-SOURCE", "ACTIVE");
+        long targetTeacher = insertTeacherProfile(otherUserId, "T-MIGRATE-TARGET", "ACTIVE");
+        teacherWalletService.issue(
+                sourceTeacher, walletCommand("100.00", "ISSUE_BATCH", "MIGRATE-ISSUE", "迁移前发币")
+        );
+
+        var migration = teacherWalletMigrationService.migrate(
+                adminId,
+                new TeacherWalletMigrationService.MigrationRequest(
+                        sourceTeacher,
+                        targetTeacher,
+                        new BigDecimal("30.00"),
+                        "MIGRATION-001",
+                        "教师账号迁移"
+                )
+        );
+        assertFalse(migration.replayed());
+        assertEquals("COMPLETED", migration.transfer().status());
+        assertAmount("70.00", teacherWalletQueryService.myWallet(buyerId).availableBalance());
+        assertAmount("30.00", teacherWalletQueryService.myWallet(otherUserId).availableBalance());
+        assertEquals(1, count("SELECT COUNT(*) FROM teacher_wallet_transfer"));
+        assertEquals(2, count(
+                """
+                SELECT COUNT(*) FROM teacher_wallet_ledger
+                WHERE business_type = 'ACCOUNT_MIGRATION'
+                  AND business_no = 'MIGRATION-001'
+                """
+        ));
+        var migrationReplay = teacherWalletMigrationService.migrate(
+                adminId,
+                new TeacherWalletMigrationService.MigrationRequest(
+                        sourceTeacher,
+                        targetTeacher,
+                        new BigDecimal("30.00"),
+                        "MIGRATION-001",
+                        "教师账号迁移"
+                )
+        );
+        assertTrue(migrationReplay.replayed());
+        assertEquals(3, count("SELECT COUNT(*) FROM teacher_wallet_ledger"));
+        BusinessException migrationChanged = assertThrows(BusinessException.class,
+                () -> teacherWalletMigrationService.migrate(
+                        adminId,
+                        new TeacherWalletMigrationService.MigrationRequest(
+                                sourceTeacher,
+                                targetTeacher,
+                                new BigDecimal("31.00"),
+                                "MIGRATION-001",
+                                "金额变化"
+                        )
+                ));
+        assertEquals(ErrorCode.CONFLICT, migrationChanged.errorCode());
+        BusinessException migrationDenied = assertThrows(BusinessException.class,
+                () -> teacherWalletMigrationService.migrate(
+                        buyerId,
+                        new TeacherWalletMigrationService.MigrationRequest(
+                                sourceTeacher,
+                                targetTeacher,
+                                new BigDecimal("1.00"),
+                                "MIGRATION-DENIED",
+                                "越权迁移"
+                        )
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, migrationDenied.errorCode());
+
+        var correction = teacherWalletCorrectionService.request(
+                adminId,
+                "correction-idempotency-1",
+                new TeacherWalletCorrectionService.CorrectionRequest(
+                        sourceTeacher,
+                        "DEBIT",
+                        new BigDecimal("10.00"),
+                        "人工扣减纠正"
+                )
+        );
+        assertEquals("PENDING_REVIEW", correction.status());
+        var correctionReplay = teacherWalletCorrectionService.request(
+                adminId,
+                "correction-idempotency-1",
+                new TeacherWalletCorrectionService.CorrectionRequest(
+                        sourceTeacher,
+                        "DEBIT",
+                        new BigDecimal("10.00"),
+                        "人工扣减纠正"
+                )
+        );
+        assertEquals(correction.correctionNo(), correctionReplay.correctionNo());
+        BusinessException selfReview = assertThrows(BusinessException.class,
+                () -> teacherWalletCorrectionService.review(
+                        adminId,
+                        correction.correctionNo(),
+                        new TeacherWalletCorrectionService.ReviewRequest(
+                                "APPROVE", "本人审批"
+                        )
+                ));
+        assertEquals(ErrorCode.CONFLICT, selfReview.errorCode());
+
+        long reviewerId = insertUser("USR-WALLET-REVIEWER");
+        grantPlatformPermissions(
+                reviewerId,
+                "WALLET_REVIEWER_ROLE",
+                "teacher:wallet:read",
+                "teacher:wallet:correct:approve"
+        );
+        var approved = teacherWalletCorrectionService.review(
+                reviewerId,
+                correction.correctionNo(),
+                new TeacherWalletCorrectionService.ReviewRequest(
+                        "APPROVE", "复核无误"
+                )
+        );
+        assertFalse(approved.replayed());
+        assertEquals("APPROVED", approved.correction().status());
+        assertNotNull(approved.correction().ledgerNo());
+        assertAmount("60.00", teacherWalletQueryService.myWallet(buyerId).availableBalance());
+
+        var rejectedCorrection = teacherWalletCorrectionService.request(
+                adminId,
+                "correction-idempotency-2",
+                new TeacherWalletCorrectionService.CorrectionRequest(
+                        sourceTeacher,
+                        "CREDIT",
+                        new BigDecimal("5.00"),
+                        "人工增补纠正"
+                )
+        );
+        var rejected = teacherWalletCorrectionService.review(
+                reviewerId,
+                rejectedCorrection.correctionNo(),
+                new TeacherWalletCorrectionService.ReviewRequest(
+                        "REJECT", "依据不足"
+                )
+        );
+        assertEquals("REJECTED", rejected.correction().status());
+        assertNull(rejected.correction().ledgerNo());
+        assertAmount("60.00", teacherWalletQueryService.myWallet(buyerId).availableBalance());
+
+        var correctionReport = teacherWalletReportService.ledger(
+                adminId,
+                new TeacherWalletReportService.ReportQuery(
+                        1L,
+                        sourceTeacher,
+                        null,
+                        "CORRECTION_DEBIT",
+                        null,
+                        null,
+                        100
+                )
+        );
+        assertEquals(1, correctionReport.size());
+        assertEquals("MANUAL_CORRECTION", correctionReport.get(0).getBusinessType());
+        assertTrue(teacherWalletQueryService.reconcile(adminId, sourceTeacher).balanced());
+        assertTrue(teacherWalletQueryService.reconcile(adminId, targetTeacher).balanced());
+    }
+
+    @Test
     void productDictionaryManagesCategoriesTagsAndSensitiveWords() {
         ProductCategoryRecord category = productDictionaryService.createCategory(
                 adminId, "FRUIT", "水果", 2, null
@@ -2671,6 +2916,11 @@ class CommerceFlowIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM teacher_wallet_exception");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_correction");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_transfer");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_issue_item");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_issue_batch");
         jdbcTemplate.update("DELETE FROM teacher_wallet_ledger");
         jdbcTemplate.update("DELETE FROM teacher_wallet_account");
         jdbcTemplate.update("DELETE FROM logistics_exception");
