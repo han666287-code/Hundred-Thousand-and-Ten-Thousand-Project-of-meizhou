@@ -445,7 +445,7 @@ onMounted(load)
       <el-descriptions-item label="正式对账">
         {{ reconciliation.formalReconciliationEnabled ? '已启用' : '未启用' }}
       </el-descriptions-item>
-      <el-descriptions-item label="后续任务">
+      <el-descriptions-item label="剩余边界">
         {{ reconciliation.nextTask }}
       </el-descriptions-item>
       <el-descriptions-item label="生成时间">

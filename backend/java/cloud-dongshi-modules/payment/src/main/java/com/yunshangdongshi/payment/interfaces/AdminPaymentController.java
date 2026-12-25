@@ -3,13 +3,16 @@ package com.yunshangdongshi.payment.interfaces;
 import com.yunshangdongshi.common.api.ApiResponse;
 import com.yunshangdongshi.common.request.RequestContext;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
+import com.yunshangdongshi.payment.application.DailyPaymentReconciliationService;
 import com.yunshangdongshi.payment.application.PaymentMerchantService;
 import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
 import com.yunshangdongshi.payment.application.PaymentReconciliationService;
 import com.yunshangdongshi.payment.application.PaymentRefundService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
+import com.yunshangdongshi.payment.application.PaymentReconciliationQueueService;
 import com.yunshangdongshi.payment.domain.PaymentMerchantRecord;
 import com.yunshangdongshi.payment.domain.PaymentPlanView;
+import com.yunshangdongshi.payment.domain.PaymentReconciliationItemRecord;
 import com.yunshangdongshi.payment.domain.RefundOrderRecord;
 import com.yunshangdongshi.payment.persistence.PaymentMapper;
 import jakarta.validation.Valid;
@@ -20,6 +23,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -31,6 +35,8 @@ public class AdminPaymentController {
     private final PaymentPlanQueryService planQueryService;
     private final PaymentRefundService refundService;
     private final PaymentReconciliationService reconciliationService;
+    private final DailyPaymentReconciliationService dailyReconciliationService;
+    private final PaymentReconciliationQueueService reconciliationQueueService;
 
     public AdminPaymentController(
             PaymentConfigurationService configurationService,
@@ -38,7 +44,9 @@ public class AdminPaymentController {
             PaymentMerchantService merchantService,
             PaymentPlanQueryService planQueryService,
             PaymentRefundService refundService,
-            PaymentReconciliationService reconciliationService
+            PaymentReconciliationService reconciliationService,
+            DailyPaymentReconciliationService dailyReconciliationService,
+            PaymentReconciliationQueueService reconciliationQueueService
     ) {
         this.configurationService = configurationService;
         this.recoveryService = recoveryService;
@@ -46,6 +54,8 @@ public class AdminPaymentController {
         this.planQueryService = planQueryService;
         this.refundService = refundService;
         this.reconciliationService = reconciliationService;
+        this.dailyReconciliationService = dailyReconciliationService;
+        this.reconciliationQueueService = reconciliationQueueService;
     }
 
     @GetMapping("/config-status")
@@ -170,6 +180,77 @@ public class AdminPaymentController {
         );
     }
 
+    @PostMapping("/reconciliation/daily")
+    public ApiResponse<PaymentReconciliationQueueService.DailyReconciliationView>
+            runDailyReconciliation(
+                    Authentication auth,
+                    @Valid @RequestBody DailyReconciliationRequest request
+            ) {
+        return ApiResponse.success(
+                dailyReconciliationService.run(
+                        Long.parseLong(auth.getName()),
+                        new DailyPaymentReconciliationService.DailyRunRequest(
+                                request.businessDate(),
+                                request.channel(),
+                                request.merchantConfigNo()
+                        )
+                ),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    @GetMapping("/reconciliation/batches/{batchNo}")
+    public ApiResponse<PaymentReconciliationQueueService.DailyReconciliationView>
+            reconciliationBatch(
+                    Authentication auth,
+                    @PathVariable String batchNo
+            ) {
+        return ApiResponse.success(
+                reconciliationQueueService.batch(
+                        Long.parseLong(auth.getName()), batchNo
+                ),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    @GetMapping("/reconciliation/items")
+    public ApiResponse<List<PaymentReconciliationItemRecord>>
+            reconciliationQueue(
+                    Authentication auth,
+                    @RequestParam(required = false) String status,
+                    @RequestParam(required = false) String reconciliationType,
+                    @RequestParam(defaultValue = "100") int limit
+            ) {
+        return ApiResponse.success(
+                reconciliationQueueService.queue(
+                        Long.parseLong(auth.getName()),
+                        status,
+                        reconciliationType,
+                        limit
+                ),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    @PostMapping("/reconciliation/items/{itemNo}/resolve")
+    public ApiResponse<PaymentReconciliationQueueService.ResolutionResult>
+            resolveReconciliationItem(
+                    Authentication auth,
+                    @PathVariable String itemNo,
+                    @Valid @RequestBody ReconciliationResolveRequest request
+            ) {
+        return ApiResponse.success(
+                reconciliationQueueService.resolve(
+                        Long.parseLong(auth.getName()),
+                        itemNo,
+                        new PaymentReconciliationQueueService.ResolutionRequest(
+                                request.resolution()
+                        )
+                ),
+                RequestContext.currentRequestId()
+        );
+    }
+
     public record RecoveryRequest(
             @NotBlank @Size(max = 500) String reason,
             Integer limit
@@ -178,6 +259,18 @@ public class AdminPaymentController {
 
     public record ResolveRequest(
             @NotBlank @Size(max = 500) String resolution
+    ) {
+    }
+
+    public record DailyReconciliationRequest(
+            @NotNull LocalDate businessDate,
+            @NotBlank @Size(max = 32) String channel,
+            @Size(max = 64) String merchantConfigNo
+    ) {
+    }
+
+    public record ReconciliationResolveRequest(
+            @NotBlank @Size(max = 1000) String resolution
     ) {
     }
 

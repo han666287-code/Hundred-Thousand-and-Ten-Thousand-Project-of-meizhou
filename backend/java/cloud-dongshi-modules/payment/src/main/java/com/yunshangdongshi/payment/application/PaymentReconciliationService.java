@@ -6,18 +6,22 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class PaymentReconciliationService {
     private final PermissionService permissionService;
     private final PaymentReconciliationMapper mapper;
+    private final List<PaymentChannelStatementAdapter> adapters;
 
     public PaymentReconciliationService(
             PermissionService permissionService,
-            PaymentReconciliationMapper mapper
+            PaymentReconciliationMapper mapper,
+            List<PaymentChannelStatementAdapter> adapters
     ) {
         this.permissionService = permissionService;
         this.mapper = mapper;
+        this.adapters = adapters;
     }
 
     public ReconciliationOverview overview(long operatorUserId) {
@@ -25,6 +29,7 @@ public class PaymentReconciliationService {
                 operatorUserId, "payment:read", null, null, null
         );
         PaymentReconciliationMapper.ReconciliationFacts facts = mapper.selectFacts();
+        boolean formalEnabled = !adapters.isEmpty();
         return new ReconciliationOverview(
                 facts.getGeneratedAt(),
                 facts.getPaymentPlanTotal(),
@@ -36,9 +41,11 @@ public class PaymentReconciliationService {
                 facts.getRefundSuccessAmount(),
                 facts.getRefundOpenCount(),
                 facts.getExceptionOpenCount(),
-                false,
-                "TASK-P4-005",
-                "当前仅提供支付、退款和异常事实快照，不代表正式对账结论"
+                formalEnabled,
+                "GAP-006",
+                formalEnabled
+                        ? "正式日对账已对当前渠道适配器启用；真实支付渠道生产启用仍受 GAP-006 约束"
+                        : "正式对账能力已建设但当前渠道未配置适配器；真实渠道仍受 GAP-006 约束"
         );
     }
 

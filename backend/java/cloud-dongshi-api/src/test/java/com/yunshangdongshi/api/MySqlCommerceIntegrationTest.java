@@ -3,6 +3,7 @@ package com.yunshangdongshi.api;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.finance.application.CommissionAdjustmentService;
+import com.yunshangdongshi.finance.application.CommissionMonthlyReconciliationService;
 import com.yunshangdongshi.finance.application.FinanceReportExportService;
 import com.yunshangdongshi.finance.application.FinanceReportQueryService;
 import com.yunshangdongshi.finance.application.CommissionRuleService;
@@ -20,6 +21,8 @@ import com.yunshangdongshi.order.domain.FreightQuoteStatus;
 import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.application.PaymentService;
+import com.yunshangdongshi.payment.application.SandboxPaymentGateway;
+import com.yunshangdongshi.payment.application.DailyPaymentReconciliationService;
 import com.yunshangdongshi.product.application.ProductPublicationService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
@@ -40,8 +43,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -127,6 +132,15 @@ class MySqlCommerceIntegrationTest {
     private FinanceReportExportService financeReportExportService;
 
     @Autowired
+    private CommissionMonthlyReconciliationService commissionMonthlyReconciliationService;
+
+    @Autowired
+    private DailyPaymentReconciliationService dailyPaymentReconciliationService;
+
+    @Autowired
+    private SandboxPaymentGateway sandboxPaymentGateway;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     private long adminId;
@@ -138,6 +152,7 @@ class MySqlCommerceIntegrationTest {
     @BeforeEach
     void setUp() {
         cleanBusinessTables();
+        sandboxPaymentGateway.reset();
         adminId = insertUser("USR-MYSQL-ADMIN");
         grantPlatform(adminId);
         buyerId = insertUser("USR-MYSQL-BUYER");
@@ -363,6 +378,87 @@ class MySqlCommerceIntegrationTest {
                         + "AND status = 'COMPLETED'",
                 export.exportNo()
         ));
+    }
+
+    @Test
+    void dailyReconciliationAndMonthlyCommissionCheckWorkOnMysql() {
+        CommissionRuleRecord rule = commissionRuleService.createRule(
+                adminId,
+                new CommissionRuleService.RuleCreateRequest(
+                        "MYSQL_RECONCILIATION_RULE",
+                        "MySQL 对账佣金规则",
+                        "VILLAGE",
+                        villageOne
+                )
+        );
+        CommissionRuleVersionRecord version =
+                commissionRuleService.createVersion(
+                        adminId,
+                        rule.ruleCode(),
+                        new CommissionRuleService.VersionCreateRequest(
+                                new BigDecimal("0.125"),
+                                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1),
+                                null,
+                                "MySQL 对账比例"
+                        )
+                );
+        commissionRuleService.activateVersion(
+                adminId, rule.ruleCode(), version.versionNo()
+        );
+        OrderRecord order = createPaidOrder(
+                2,
+                "mysql-reconciliation-order",
+                "mysql-reconciliation-payment"
+        );
+        paymentService.refund(
+                order.getOrderNo(),
+                new BigDecimal("5.00"),
+                "mysql-reconciliation-refund"
+        );
+
+        LocalDate businessDate = LocalDate.now(ZoneOffset.UTC);
+        var request = new DailyPaymentReconciliationService.DailyRunRequest(
+                businessDate,
+                "WECHAT_SANDBOX",
+                null
+        );
+        var firstRun = dailyPaymentReconciliationService.run(
+                adminId, request
+        );
+        assertFalse(firstRun.replayed());
+        assertEquals(1, firstRun.batch().channelPaymentCount());
+        assertEquals(1, firstRun.batch().platformPaymentCount());
+        assertEquals(1, firstRun.batch().matchedPaymentCount());
+        assertEquals(1, firstRun.batch().channelRefundCount());
+        assertEquals(1, firstRun.batch().platformRefundCount());
+        assertEquals(1, firstRun.batch().matchedRefundCount());
+        assertEquals(0, firstRun.batch().discrepancyCount());
+        assertEquals(0, firstRun.currentOpenCount());
+        assertEquals(2, firstRun.items().size());
+        assertTrue(firstRun.items().stream().allMatch(item ->
+                "MATCHED".equals(item.differenceType())
+        ));
+        var replay = dailyPaymentReconciliationService.run(
+                adminId, request
+        );
+        assertTrue(replay.replayed());
+        assertEquals(firstRun.batch().batchNo(), replay.batch().batchNo());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM payment_reconciliation_batch"
+        ));
+
+        var monthly = commissionMonthlyReconciliationService.check(
+                adminId,
+                YearMonth.now(ZoneOffset.UTC),
+                villageOne
+        );
+        assertTrue(monthly.balanced());
+        assertEquals(1, monthly.totals().accrualCount());
+        assertEquals(0, monthly.totals().missingAccrualCount());
+        assertEquals(0, monthly.totals().issueCount());
+        assertEquals(1, monthly.totals().pendingAdjustmentCount());
+        assertAmount("20.00", monthly.totals().commissionBase());
+        assertAmount("2.50", monthly.totals().accruedCommissionAmount());
     }
 
     @Test
@@ -801,6 +897,8 @@ class MySqlCommerceIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM payment_reconciliation");
+        jdbcTemplate.update("DELETE FROM payment_reconciliation_batch");
         jdbcTemplate.update("DELETE FROM finance_export_task");
         jdbcTemplate.update("DELETE FROM commission_adjustment");
         jdbcTemplate.update("DELETE FROM commission_accrual");

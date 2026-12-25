@@ -13,6 +13,8 @@ import java.util.Set;
 public class FinanceReportScopeResolver {
     public static final String READ_PERMISSION = "finance:report:read";
     public static final String EXPORT_PERMISSION = "finance:report:export";
+    public static final String COMMISSION_READ_PERMISSION =
+            "finance:commission:read";
 
     private final PermissionService permissionService;
 
@@ -33,6 +35,18 @@ public class FinanceReportScopeResolver {
         PermissionService.VillageAccessScope export =
                 permissionService.villageAccessScope(userId, EXPORT_PERMISSION);
         return restrict(intersect(read, export), requestedVillageId);
+    }
+
+    public FinanceReportScope resolveCommissionRead(
+            long userId,
+            Long requestedVillageId
+    ) {
+        return restrict(
+                permissionService.villageAccessScope(
+                        userId, COMMISSION_READ_PERMISSION
+                ),
+                requestedVillageId
+        );
     }
 
     private FinanceReportScope restrict(

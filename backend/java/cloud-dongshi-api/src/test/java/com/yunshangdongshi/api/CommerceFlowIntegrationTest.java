@@ -6,6 +6,7 @@ import com.yunshangdongshi.aftersale.domain.AftersaleRecord;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.finance.application.CommissionAdjustmentService;
+import com.yunshangdongshi.finance.application.CommissionMonthlyReconciliationService;
 import com.yunshangdongshi.finance.application.FinanceReportExportService;
 import com.yunshangdongshi.finance.application.FinanceReportQueryService;
 import com.yunshangdongshi.finance.application.CommissionRuleService;
@@ -34,10 +35,13 @@ import com.yunshangdongshi.payment.application.PaymentGateway;
 import com.yunshangdongshi.payment.application.PaymentMerchantService;
 import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
 import com.yunshangdongshi.payment.application.PaymentReconciliationService;
+import com.yunshangdongshi.payment.application.DailyPaymentReconciliationService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
+import com.yunshangdongshi.payment.application.PaymentReconciliationQueueService;
 import com.yunshangdongshi.payment.application.PaymentRefundService;
 import com.yunshangdongshi.payment.application.RefundAllocationService;
 import com.yunshangdongshi.payment.application.PaymentService;
+import com.yunshangdongshi.payment.application.SandboxPaymentGateway;
 import com.yunshangdongshi.product.application.ProductAdministrationService;
 import com.yunshangdongshi.product.application.ProductDictionaryService;
 import com.yunshangdongshi.product.application.ProductPublicationService;
@@ -68,9 +72,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -223,6 +229,18 @@ class CommerceFlowIntegrationTest {
     private FinanceReportExportService financeReportExportService;
 
     @Autowired
+    private CommissionMonthlyReconciliationService commissionMonthlyReconciliationService;
+
+    @Autowired
+    private DailyPaymentReconciliationService dailyPaymentReconciliationService;
+
+    @Autowired
+    private PaymentReconciliationQueueService reconciliationQueueService;
+
+    @Autowired
+    private SandboxPaymentGateway sandboxPaymentGateway;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     private long adminId;
@@ -237,6 +255,7 @@ class CommerceFlowIntegrationTest {
     @BeforeEach
     void setUp() {
         cleanBusinessTables();
+        sandboxPaymentGateway.reset();
         adminId = insertUser("USR-COMMERCE-ADMIN");
         grantPlatform(adminId);
         buyerId = insertUser("USR-COMMERCE-BUYER");
@@ -1998,8 +2017,8 @@ class CommerceFlowIntegrationTest {
         assertEquals(1, overview.paymentPlanTotal());
         assertEquals(1, overview.paymentPaidCount());
         assertAmount("16.00", overview.paidWechatAmount());
-        assertFalse(overview.formalReconciliationEnabled());
-        assertEquals("TASK-P4-005", overview.nextTask());
+        assertTrue(overview.formalReconciliationEnabled());
+        assertEquals("GAP-006", overview.nextTask());
         assertEquals(1, overview.exceptionOpenCount());
 
         var summary = paymentRecoveryService.verifyExpiredPayments(
@@ -3531,6 +3550,314 @@ class CommerceFlowIntegrationTest {
         ));
     }
 
+    @Test
+    void dailyPaymentReconciliationIsIdempotentAndBuildsHumanQueue() {
+        OrderRecord firstOrder = createOrder(
+                2, "reconciliation-order-one"
+        );
+        Map<String, String> firstPayment = paymentService.createPayment(
+                buyerId,
+                firstOrder.getOrderNo(),
+                "reconciliation-payment-one"
+        );
+        paymentService.callback(
+                firstPayment.get("channelTransactionNo")
+                        + "|26.00|SUCCESS",
+                "sandbox-valid"
+        );
+        jdbcTemplate.update(
+                "UPDATE payment_transaction SET amount = 25.00 "
+                        + "WHERE channel_transaction_no = ?",
+                firstPayment.get("channelTransactionNo")
+        );
+        paymentService.refund(
+                firstOrder.getOrderNo(),
+                new BigDecimal("5.00"),
+                "reconciliation-refund-one"
+        );
+
+        OrderRecord secondOrder = createPaidOrder(
+                1,
+                "reconciliation-order-two",
+                "reconciliation-payment-two"
+        );
+        String secondChannelTransaction = scalarString("""
+                SELECT transaction.channel_transaction_no
+                FROM payment_transaction transaction
+                JOIN payment_plan plan
+                  ON plan.payment_plan_no = transaction.payment_plan_no
+                WHERE plan.order_no = ?
+                """, secondOrder.getOrderNo());
+        jdbcTemplate.update(
+                "UPDATE payment_transaction SET status = 'CLOSED' "
+                        + "WHERE channel_transaction_no = ?",
+                secondChannelTransaction
+        );
+
+        paymentGateway.create(
+                "ORD-CHANNEL-ONLY", new BigDecimal("7.00")
+        );
+        paymentGateway.refund(new PaymentGateway.RefundCommand(
+                "RFD-CHANNEL-ONLY",
+                firstOrder.getOrderNo(),
+                firstPayment.get("paymentPlanNo"),
+                "SANDBOX-MERCHANT",
+                new BigDecimal("3.00")
+        ));
+        jdbcTemplate.update("""
+                INSERT INTO payment_plan(
+                    payment_plan_no, order_no, user_id, village_id,
+                    amount, channel, status, idempotency_key,
+                    merchant_config_id, merchant_config_no,
+                    merchant_config_version, composition_version,
+                    wechat_amount, virtual_currency_amount
+                ) VALUES (
+                    'PAY-PLATFORM-ONLY', 'ORD-PLATFORM-ONLY', ?, ?,
+                    4.00, 'WECHAT_SANDBOX', 'PAID', 'reconciliation-platform-only',
+                    NULL, 'SANDBOX-MERCHANT', 1, 1, 4.00, 0.00
+                )
+                """, buyerId, villageOne);
+        jdbcTemplate.update("""
+                INSERT INTO payment_transaction(
+                    transaction_no, payment_plan_no, channel_transaction_no,
+                    amount, status, component_no, channel,
+                    merchant_config_no, paid_at
+                ) VALUES (
+                    'TXN-PLATFORM-ONLY', 'PAY-PLATFORM-ONLY', NULL,
+                    4.00, 'SUCCESS', 1, 'WECHAT',
+                    'SANDBOX-MERCHANT', CURRENT_TIMESTAMP
+                )
+                """);
+
+        LocalDate businessDate = LocalDate.now(ZoneOffset.UTC);
+        var firstRun = dailyPaymentReconciliationService.run(
+                adminId,
+                new DailyPaymentReconciliationService.DailyRunRequest(
+                        businessDate,
+                        "WECHAT_SANDBOX",
+                        null
+                )
+        );
+        assertFalse(firstRun.replayed());
+        assertEquals(3, firstRun.batch().channelPaymentCount());
+        assertEquals(3, firstRun.batch().platformPaymentCount());
+        assertEquals(0, firstRun.batch().matchedPaymentCount());
+        assertEquals(2, firstRun.batch().channelRefundCount());
+        assertEquals(1, firstRun.batch().platformRefundCount());
+        assertEquals(1, firstRun.batch().matchedRefundCount());
+        assertEquals(5, firstRun.batch().discrepancyCount());
+        assertEquals(5, firstRun.currentOpenCount());
+        assertEquals(6, firstRun.items().size());
+        assertEquals(1, firstRun.items().stream()
+                .filter(item -> "AMOUNT_MISMATCH".equals(
+                        item.differenceType()
+                )).count());
+        assertEquals(1, firstRun.items().stream()
+                .filter(item -> "STATUS_MISMATCH".equals(
+                        item.differenceType()
+                )).count());
+        assertEquals(2, firstRun.items().stream()
+                .filter(item -> "CHANNEL_ONLY".equals(
+                        item.differenceType()
+                )).count());
+        assertEquals(1, firstRun.items().stream()
+                .filter(item -> "PLATFORM_ONLY".equals(
+                        item.differenceType()
+                )).count());
+        assertEquals(1, firstRun.items().stream()
+                .filter(item -> "MATCHED".equals(
+                        item.differenceType()
+                )).count());
+
+        var replay = dailyPaymentReconciliationService.run(
+                adminId,
+                new DailyPaymentReconciliationService.DailyRunRequest(
+                        businessDate,
+                        "WECHAT_SANDBOX",
+                        null
+                )
+        );
+        assertTrue(replay.replayed());
+        assertEquals(firstRun.batch().batchNo(), replay.batch().batchNo());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM payment_reconciliation_batch"
+        ));
+        assertEquals(6, count(
+                "SELECT COUNT(*) FROM payment_reconciliation"
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event "
+                        + "WHERE action_code = 'RUN_PAYMENT_RECONCILIATION'"
+        ));
+
+        long reader = insertUser("USR-RECONCILIATION-READER");
+        grantPlatformPermissions(
+                reader,
+                "RECONCILIATION_READ_ROLE",
+                "payment:reconciliation:read"
+        );
+        assertEquals(5, reconciliationQueueService.queue(
+                reader, "OPEN", null, 100
+        ).size());
+        BusinessException runDenied = assertThrows(BusinessException.class,
+                () -> dailyPaymentReconciliationService.run(
+                        reader,
+                        new DailyPaymentReconciliationService.DailyRunRequest(
+                                businessDate,
+                                "WECHAT_SANDBOX",
+                                null
+                        )
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, runDenied.errorCode());
+
+        var openItem = firstRun.items().stream()
+                .filter(item -> "OPEN".equals(item.status()))
+                .findFirst()
+                .orElseThrow();
+        BusinessException resolveDenied = assertThrows(
+                BusinessException.class,
+                () -> reconciliationQueueService.resolve(
+                        reader,
+                        openItem.itemNo(),
+                        new PaymentReconciliationQueueService.ResolutionRequest(
+                                "越权处理"
+                        )
+                )
+        );
+        assertEquals(ErrorCode.FORBIDDEN, resolveDenied.errorCode());
+        var resolved = reconciliationQueueService.resolve(
+                adminId,
+                openItem.itemNo(),
+                new PaymentReconciliationQueueService.ResolutionRequest(
+                        "人工核验渠道凭证后确认差异"
+                )
+        );
+        assertFalse(resolved.replayed());
+        assertEquals("RESOLVED", resolved.item().status());
+        assertTrue(reconciliationQueueService.resolve(
+                adminId,
+                openItem.itemNo(),
+                new PaymentReconciliationQueueService.ResolutionRequest(
+                        "人工核验渠道凭证后确认差异"
+                )
+        ).replayed());
+        var replayAfterResolution = dailyPaymentReconciliationService.run(
+                adminId,
+                new DailyPaymentReconciliationService.DailyRunRequest(
+                        businessDate,
+                        "WECHAT_SANDBOX",
+                        null
+                )
+        );
+        assertEquals(4, replayAfterResolution.currentOpenCount());
+        assertEquals("RESOLVED", replayAfterResolution.items().stream()
+                .filter(item -> item.itemNo().equals(openItem.itemNo()))
+                .findFirst()
+                .orElseThrow()
+                .status());
+        assertAmount("25.00", scalarDecimal(
+                "SELECT amount FROM payment_transaction "
+                        + "WHERE channel_transaction_no = ?",
+                firstPayment.get("channelTransactionNo")
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event "
+                        + "WHERE action_code = "
+                        + "'RESOLVE_PAYMENT_RECONCILIATION_ITEM' "
+                        + "AND object_id = ?",
+                openItem.itemNo()
+        ));
+    }
+
+    @Test
+    void monthlyCommissionCheckDetectsIntegrityIssuesWithinVillageScope() {
+        CommissionRuleRecord rule = commissionRuleService.createRule(
+                adminId,
+                new CommissionRuleService.RuleCreateRequest(
+                        "MONTHLY_COMMISSION_CHECK",
+                        "月佣金核对规则",
+                        "VILLAGE",
+                        villageOne
+                )
+        );
+        CommissionRuleVersionRecord version =
+                commissionRuleService.createVersion(
+                        adminId,
+                        rule.ruleCode(),
+                        new CommissionRuleService.VersionCreateRequest(
+                                new BigDecimal("0.125"),
+                                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1),
+                                null,
+                                "月佣金核对比例"
+                        )
+                );
+        commissionRuleService.activateVersion(
+                adminId, rule.ruleCode(), version.versionNo()
+        );
+        OrderRecord validOrder = createPaidOrder(
+                2,
+                "monthly-check-order-one",
+                "monthly-check-payment-one"
+        );
+        OrderRecord missingAccrualOrder = createPaidOrder(
+                1,
+                "monthly-check-order-two",
+                "monthly-check-payment-two"
+        );
+        jdbcTemplate.update(
+                "UPDATE commission_accrual SET commission_base = 19.00 "
+                        + "WHERE order_no = ?",
+                validOrder.getOrderNo()
+        );
+        jdbcTemplate.update(
+                "DELETE FROM commission_accrual WHERE order_no = ?",
+                missingAccrualOrder.getOrderNo()
+        );
+
+        YearMonth month = YearMonth.now(ZoneOffset.UTC);
+        var result = commissionMonthlyReconciliationService.check(
+                adminId, month, null
+        );
+        assertFalse(result.balanced());
+        assertEquals(1, result.totals().accrualCount());
+        assertEquals(1, result.totals().missingAccrualCount());
+        assertEquals(2, result.totals().issueCount());
+        assertAmount("19.00", result.totals().commissionBase());
+        assertAmount("2.50", result.totals().accruedCommissionAmount());
+        assertTrue(result.issues().stream().anyMatch(issue ->
+                "BASE_MISMATCH".equals(issue.issueType())
+        ));
+        assertTrue(result.issues().stream().anyMatch(issue ->
+                "MISSING_ACCRUAL".equals(issue.issueType())
+                        && missingAccrualOrder.getOrderNo().equals(
+                                issue.orderNo()
+                        )
+        ));
+
+        long villageReader = insertUser("USR-COMMISSION-MONTH-READER");
+        grantVillage(
+                villageReader, villageOne, "finance:commission:read"
+        );
+        var scoped = commissionMonthlyReconciliationService.check(
+                villageReader, month, null
+        );
+        assertEquals(2, scoped.totals().issueCount());
+        BusinessException crossVillage = assertThrows(
+                BusinessException.class,
+                () -> commissionMonthlyReconciliationService.check(
+                        villageReader, month, villageTwo
+                )
+        );
+        assertEquals(ErrorCode.FORBIDDEN, crossVillage.errorCode());
+        BusinessException futureMonth = assertThrows(
+                BusinessException.class,
+                () -> commissionMonthlyReconciliationService.check(
+                        adminId, month.plusMonths(1), null
+                )
+        );
+        assertEquals(ErrorCode.BAD_REQUEST, futureMonth.errorCode());
+    }
+
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
@@ -3630,6 +3957,8 @@ class CommerceFlowIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM payment_reconciliation");
+        jdbcTemplate.update("DELETE FROM payment_reconciliation_batch");
         jdbcTemplate.update("DELETE FROM finance_export_task");
         jdbcTemplate.update("DELETE FROM commission_adjustment");
         jdbcTemplate.update("DELETE FROM commission_accrual");
@@ -3836,6 +4165,10 @@ class CommerceFlowIntegrationTest {
 
     private String scalarString(String sql, Object... args) {
         return jdbcTemplate.queryForObject(sql, String.class, args);
+    }
+
+    private BigDecimal scalarDecimal(String sql, Object... args) {
+        return jdbcTemplate.queryForObject(sql, BigDecimal.class, args);
     }
 
     private long count(String sql, Object... args) {
