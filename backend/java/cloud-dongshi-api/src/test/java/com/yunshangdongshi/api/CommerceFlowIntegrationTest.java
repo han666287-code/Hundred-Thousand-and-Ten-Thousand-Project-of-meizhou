@@ -9,7 +9,7 @@ import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.logistics.application.LogisticsService;
 import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderService;
-import com.yunshangdongshi.order.domain.CartItemRecord;
+import com.yunshangdongshi.order.domain.CartItemView;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentGateway;
@@ -151,11 +151,171 @@ class CommerceFlowIntegrationTest {
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
 
         cartService.add(buyerId, villageOne, productA, 2);
-        List<CartItemRecord> items = cartService.list(buyerId, villageOne);
+        List<CartItemView> items = cartService.list(buyerId, villageOne);
         assertEquals(1, items.size());
         assertEquals(productA, items.get(0).getProductId());
         assertEquals(2, items.get(0).getQuantity());
         assertTrue(items.get(0).isSelected());
+    }
+
+    @Test
+    void cartRetainsInvalidItemsTracksPriceAndSupportsCartOperations() {
+        ProductRecord productB = productService.create(
+                adminId, buildProduct(villageOne, "购物车校验商品", "10.00")
+        );
+        attachProductMedia(adminId, villageOne, productB.getId(), productB.getProductNo());
+        productPublicationService.publish(adminId, productB.getId());
+        inventoryService.adjust(adminId, villageOne, productB.getId(), 5, 1, "购物车校验库存");
+        cartService.add(buyerId, villageOne, productB.getId(), 2);
+
+        CartItemView initial = findCartItem(buyerId, villageOne, productB.getId());
+        assertTrue(initial.isValid());
+        assertAmount("10.00", initial.getAddedPrice());
+        assertAmount("10.00", initial.getCurrentPrice());
+        assertEquals("NONE", initial.getPriceChangeType());
+        assertEquals(5, initial.getAvailableQuantity());
+
+        jdbcTemplate.update("UPDATE product SET sale_price = 12.00 WHERE id = ?", productB.getId());
+        CartItemView increased = findCartItem(buyerId, villageOne, productB.getId());
+        assertTrue(increased.isValid());
+        assertEquals("INCREASED", increased.getPriceChangeType());
+        assertAmount("12.00", increased.getCurrentPrice());
+        assertAmount("2.00", increased.getPriceDifference());
+
+        jdbcTemplate.update("UPDATE product SET sale_price = 9.00 WHERE id = ?", productB.getId());
+        CartItemView decreased = findCartItem(buyerId, villageOne, productB.getId());
+        assertEquals("DECREASED", decreased.getPriceChangeType());
+        assertAmount("9.00", decreased.getCurrentPrice());
+
+        jdbcTemplate.update("UPDATE product SET purchase_limit = 1 WHERE id = ?", productB.getId());
+        CartItemView limitInvalid = findCartItem(buyerId, villageOne, productB.getId());
+        assertFalse(limitInvalid.isValid());
+        assertEquals("PURCHASE_LIMIT_EXCEEDED", limitInvalid.getInvalidCode());
+
+        jdbcTemplate.update("UPDATE product SET purchase_limit = 3 WHERE id = ?", productB.getId());
+        jdbcTemplate.update("UPDATE product SET status = 'SUSPENDED' WHERE id = ?", productB.getId());
+        CartItemView unavailable = findCartItem(buyerId, villageOne, productB.getId());
+        assertFalse(unavailable.isValid());
+        assertEquals("PRODUCT_UNAVAILABLE", unavailable.getInvalidCode());
+        assertEquals(1, cartService.list(buyerId, villageOne).size());
+
+        cartService.updateItem(buyerId, unavailable.getId(), null, false);
+        BusinessException selectInvalid = assertThrows(BusinessException.class,
+                () -> cartService.updateItem(buyerId, unavailable.getId(), null, true));
+        assertEquals(ErrorCode.CONFLICT, selectInvalid.errorCode());
+
+        jdbcTemplate.update("UPDATE product SET status = 'ON_SALE' WHERE id = ?", productB.getId());
+        inventoryService.adjust(adminId, villageOne, productB.getId(), -4, null, "制造库存不足");
+        CartItemView insufficient = findCartItem(buyerId, villageOne, productB.getId());
+        assertEquals("INSUFFICIENT_STOCK", insufficient.getInvalidCode());
+
+        inventoryService.adjust(adminId, villageOne, productB.getId(), 4, null, "恢复库存");
+        cartService.updateItem(buyerId, unavailable.getId(), 3, true);
+        cartService.add(buyerId, villageOne, productA, 1);
+        cartService.selectAll(buyerId, villageOne, false);
+        assertTrue(cartService.list(buyerId, villageOne).stream()
+                .noneMatch(CartItemView::isSelected));
+        cartService.selectAll(buyerId, villageOne, true);
+        assertTrue(cartService.list(buyerId, villageOne).stream()
+                .allMatch(CartItemView::isSelected));
+
+        cartService.deleteMany(buyerId, List.of(unavailable.getId()));
+        assertEquals(1, cartService.list(buyerId, villageOne).size());
+        assertEquals(productA, cartService.list(buyerId, villageOne).get(0).getProductId());
+    }
+
+    @Test
+    void cartMergeIsIdempotentPreservesVillagesAndCannotBypassCheckoutRules() {
+        ProductRecord productTwo = productService.create(
+                adminId, buildProduct(villageTwo, "西石米粉", "8.00")
+        );
+        attachProductMedia(adminId, villageTwo, productTwo.getId(), productTwo.getProductNo());
+        productPublicationService.publish(adminId, productTwo.getId());
+        inventoryService.adjust(adminId, villageTwo, productTwo.getId(), 2, 0, "西石库存");
+
+        CartService.MergeResult merged = cartService.merge(
+                buyerId,
+                "cart-merge-key-1",
+                List.of(
+                        new CartService.MergeItem(
+                                villageOne, productA, 2, new BigDecimal("8.00")
+                        ),
+                        new CartService.MergeItem(
+                                villageTwo, productTwo.getId(), 2, new BigDecimal("8.00")
+                        )
+                )
+        );
+        assertEquals(2, merged.mergedItems());
+        assertEquals(List.of(villageOne, villageTwo), merged.villageIds());
+        CartItemView mergedOne = findCartItem(buyerId, villageOne, productA);
+        assertEquals(2, mergedOne.getQuantity());
+        assertEquals("INCREASED", mergedOne.getPriceChangeType());
+        assertAmount("8.00", mergedOne.getAddedPrice());
+        CartItemView mergedTwo = findCartItem(buyerId, villageTwo, productTwo.getId());
+        assertEquals(2, mergedTwo.getQuantity());
+        assertTrue(mergedTwo.isValid());
+
+        cartService.merge(
+                buyerId,
+                "cart-merge-key-1",
+                List.of(
+                        new CartService.MergeItem(
+                                villageOne, productA, 2, new BigDecimal("8.00")
+                        ),
+                        new CartService.MergeItem(
+                                villageTwo, productTwo.getId(), 2, new BigDecimal("8.00")
+                        )
+                )
+        );
+        assertEquals(2, findCartItem(buyerId, villageOne, productA).getQuantity());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM idempotency_record WHERE principal_id = ? "
+                        + "AND command_type = 'MERGE' AND idempotency_key = 'cart-merge-key-1'",
+                buyerId
+        ));
+
+        BusinessException keyConflict = assertThrows(BusinessException.class,
+                () -> cartService.merge(
+                        buyerId,
+                        "cart-merge-key-1",
+                        List.of(new CartService.MergeItem(
+                                villageOne, productA, 1, new BigDecimal("10.00")
+                        ))
+                ));
+        assertEquals(ErrorCode.CONFLICT, keyConflict.errorCode());
+
+        jdbcTemplate.update("UPDATE product SET purchase_limit = 1 WHERE id = ?", productA);
+        CartItemView limitInvalid = findCartItem(buyerId, villageOne, productA);
+        assertEquals("PURCHASE_LIMIT_EXCEEDED", limitInvalid.getInvalidCode());
+        BusinessException limitOrder = assertThrows(BusinessException.class,
+                () -> orderService.create(
+                        buyerId, villageOne, "merge-limit-order",
+                        "张三", "13800000001", "平远县东石镇1号", null
+                ));
+        assertEquals(ErrorCode.CONFLICT, limitOrder.errorCode());
+        assertEquals(0, count(
+                "SELECT COUNT(*) FROM sales_order WHERE idempotency_key = 'merge-limit-order'"
+        ));
+
+        jdbcTemplate.update("UPDATE product SET purchase_limit = NULL WHERE id = ?", productA);
+        cartService.merge(
+                buyerId,
+                "cart-merge-key-2",
+                List.of(new CartService.MergeItem(villageOne, productA, 19, null))
+        );
+        CartItemView stockInvalid = findCartItem(buyerId, villageOne, productA);
+        assertEquals(21, stockInvalid.getQuantity());
+        assertEquals("INSUFFICIENT_STOCK", stockInvalid.getInvalidCode());
+        BusinessException stockOrder = assertThrows(BusinessException.class,
+                () -> orderService.create(
+                        buyerId, villageOne, "merge-stock-order",
+                        "张三", "13800000001", "平远县东石镇1号", null
+                ));
+        assertEquals(ErrorCode.CONFLICT, stockOrder.errorCode());
+        assertEquals(0, count(
+                "SELECT COUNT(*) FROM sales_order WHERE idempotency_key = 'merge-stock-order'"
+        ));
+        assertEquals(1, cartService.list(buyerId, villageTwo).size());
     }
 
     @Test
@@ -242,7 +402,7 @@ class CommerceFlowIntegrationTest {
                         buyerId, villageOne, "order-stock-fail", "张三", "13800000001", "平远县东石镇1号", null
                 ));
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
-        assertEquals("库存不足", error.getMessage());
+        assertTrue(error.getMessage().contains("库存不足"));
         assertEquals(0, count("SELECT COUNT(*) FROM sales_order"));
         assertEquals(0, count("SELECT COUNT(*) FROM sales_order_item"));
         assertEquals(0, count("SELECT COUNT(*) FROM inventory_reservation"));
@@ -1531,6 +1691,13 @@ class CommerceFlowIntegrationTest {
         return created.getId();
     }
 
+    private CartItemView findCartItem(long userId, long villageId, long productId) {
+        return cartService.list(userId, villageId).stream()
+                .filter(item -> item.getProductId() == productId)
+                .findFirst()
+                .orElseThrow();
+    }
+
     private String insertFileMetadata(long ownerUserId, long villageId, String fileKey, String mime) {
         String sha256 = String.format("%64s", Integer.toHexString(fileKey.hashCode()))
                 .replace(' ', '0');
@@ -1599,6 +1766,7 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM sales_order_item");
         jdbcTemplate.update("DELETE FROM sales_order");
         jdbcTemplate.update("DELETE FROM shopping_cart_item");
+        jdbcTemplate.update("DELETE FROM idempotency_record");
         jdbcTemplate.update("DELETE FROM inventory_ledger");
         jdbcTemplate.update("DELETE FROM inventory_reservation");
         jdbcTemplate.update("DELETE FROM inventory_stock");

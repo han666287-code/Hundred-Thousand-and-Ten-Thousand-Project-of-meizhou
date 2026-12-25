@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.14.0
+  version: 0.15.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -452,6 +452,29 @@ paths:
                 $ref: "#/components/schemas/EmptyResponse"
 
   /cart/{itemId}:
+    put:
+      operationId: updateCartItem
+      summary: 修改本人购物车条目数量和选择状态
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CartItemUpdateRequest"
+      responses:
+        "200":
+          description: 更新后的购物车条目
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CartItemResponse"
     delete:
       operationId: deleteCartItem
       summary: 删除本人购物车条目
@@ -469,6 +492,62 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmptyResponse"
+
+  /cart/selection:
+    put:
+      operationId: selectAllCartItems
+      summary: 全选或取消全选当前村庄有效购物车条目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CartSelectionRequest"
+      responses:
+        "200":
+          description: 选择状态更新成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /cart/batch-delete:
+    post:
+      operationId: batchDeleteCartItems
+      summary: 批量删除本人购物车条目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CartBatchDeleteRequest"
+      responses:
+        "200":
+          description: 批量删除成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /cart/merge:
+    post:
+      operationId: mergeCartItems
+      summary: 幂等合并客户端本地购物车到已登录用户购物车
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CartMergeRequest"
+      responses:
+        "200":
+          description: 合并结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CartMergeResponse"
 
   /orders:
     post:
@@ -1824,10 +1903,48 @@ components:
         productId:
           type: integer
           format: int64
+        productName:
+          type: [string, "null"]
+        productStatus:
+          type: [string, "null"]
         quantity:
           type: integer
         selected:
           type: boolean
+        addedPrice:
+          type: [number, "null"]
+          description: 商品加入购物车时的价格快照
+        currentPrice:
+          type: [number, "null"]
+          description: 当前服务端销售价
+        subtotal:
+          type: [number, "null"]
+          description: 当前价乘以数量
+        priceDifference:
+          type: [number, "null"]
+          description: 最新价减加入价；正数为涨价，负数为降价
+        priceChangeType:
+          type: string
+          enum: [NONE, INCREASED, DECREASED]
+        availableQuantity:
+          type: integer
+        purchaseLimit:
+          type: [integer, "null"]
+        valid:
+          type: boolean
+          description: 失效条目必须保留展示，但不可选择结算
+        invalidCode:
+          type: [string, "null"]
+          enum:
+            - PRODUCT_NOT_FOUND
+            - VILLAGE_MISMATCH
+            - PRODUCT_UNAVAILABLE
+            - SOLD_OUT
+            - INSUFFICIENT_STOCK
+            - PURCHASE_LIMIT_EXCEEDED
+            - null
+        invalidReason:
+          type: [string, "null"]
     CartAddRequest:
       type: object
       required: [villageId, productId, quantity]
@@ -1841,6 +1958,70 @@ components:
         quantity:
           type: integer
           minimum: 1
+    CartItemUpdateRequest:
+      type: object
+      minProperties: 1
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+        selected:
+          type: boolean
+    CartSelectionRequest:
+      type: object
+      required: [villageId, selected]
+      properties:
+        villageId:
+          type: integer
+          format: int64
+        selected:
+          type: boolean
+    CartBatchDeleteRequest:
+      type: object
+      required: [itemIds]
+      properties:
+        itemIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: integer
+            format: int64
+    CartMergeItemRequest:
+      type: object
+      required: [villageId, productId, quantity]
+      properties:
+        villageId:
+          type: integer
+          format: int64
+        productId:
+          type: integer
+          format: int64
+        quantity:
+          type: integer
+          minimum: 1
+        addedPrice:
+          type: [number, "null"]
+          minimum: 0.01
+    CartMergeRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CartMergeItemRequest"
+    CartMergeResult:
+      type: object
+      properties:
+        mergedItems:
+          type: integer
+        villageIds:
+          type: array
+          items:
+            type: integer
+            format: int64
     CartListResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"
@@ -1850,6 +2031,20 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/CartItem"
+    CartItemResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CartItem"
+    CartMergeResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CartMergeResult"
     Order:
       type: object
       properties:

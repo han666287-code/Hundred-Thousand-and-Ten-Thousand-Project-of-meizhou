@@ -43,6 +43,11 @@ public class InventoryService {
         return mapper.listWarnings(villageId);
     }
 
+    public int availableQuantity(long villageId, long productId) {
+        InventoryStock stock = mapper.selectByProduct(productId, villageId);
+        return stock == null ? 0 : stock.getAvailableQuantity();
+    }
+
     @Transactional
     public void adjust(long userId, long villageId, long productId, int quantity, Integer warning, String reason) {
         permissionService.requireAccess(userId, "inventory:manage", null, villageId, null);

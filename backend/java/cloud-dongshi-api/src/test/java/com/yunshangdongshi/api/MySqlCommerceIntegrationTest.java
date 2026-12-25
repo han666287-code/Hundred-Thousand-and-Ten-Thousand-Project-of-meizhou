@@ -172,13 +172,54 @@ class MySqlCommerceIntegrationTest {
                         "张三", "13800000001", "平远县东石镇1号", null
                 ));
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
-        assertEquals("库存不足", error.getMessage());
+        assertTrue(error.getMessage().contains("库存不足"));
         assertEquals(0, count("SELECT COUNT(*) FROM sales_order"));
         assertEquals(0, count("SELECT COUNT(*) FROM inventory_reservation"));
         assertEquals(20, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(0, scalarInt("SELECT reserved_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(1, count(
                 "SELECT COUNT(*) FROM shopping_cart_item WHERE user_id = ? AND selected = 1", buyerId
+        ));
+    }
+
+    @Test
+    void cartMergePriceValidationAndIdempotencyWorkOnMysql() {
+        List<CartService.MergeItem> items = List.of(
+                new CartService.MergeItem(villageOne, productA, 2, new BigDecimal("8.00"))
+        );
+        cartService.merge(buyerId, "mysql-cart-merge-1", items);
+        cartService.merge(buyerId, "mysql-cart-merge-1", items);
+
+        var cart = cartService.list(buyerId, villageOne);
+        assertEquals(1, cart.size());
+        assertEquals(2, cart.get(0).getQuantity());
+        assertEquals("INCREASED", cart.get(0).getPriceChangeType());
+        assertAmount("8.00", cart.get(0).getAddedPrice());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM idempotency_record WHERE principal_id = ? "
+                        + "AND command_type = 'MERGE' AND idempotency_key = 'mysql-cart-merge-1'",
+                buyerId
+        ));
+
+        BusinessException keyConflict = assertThrows(BusinessException.class,
+                () -> cartService.merge(
+                        buyerId,
+                        "mysql-cart-merge-1",
+                        List.of(new CartService.MergeItem(villageOne, productA, 1, null))
+                ));
+        assertEquals(ErrorCode.CONFLICT, keyConflict.errorCode());
+
+        jdbcTemplate.update("UPDATE product SET purchase_limit = 1 WHERE id = ?", productA);
+        var invalid = cartService.list(buyerId, villageOne).get(0);
+        assertEquals("PURCHASE_LIMIT_EXCEEDED", invalid.getInvalidCode());
+        BusinessException orderDenied = assertThrows(BusinessException.class,
+                () -> orderService.create(
+                        buyerId, villageOne, "mysql-cart-limit-order",
+                        "张三", "13800000001", "平远县东石镇1号", null
+                ));
+        assertEquals(ErrorCode.CONFLICT, orderDenied.errorCode());
+        assertEquals(0, count(
+                "SELECT COUNT(*) FROM sales_order WHERE idempotency_key = 'mysql-cart-limit-order'"
         ));
     }
 
@@ -255,6 +296,7 @@ class MySqlCommerceIntegrationTest {
         jdbcTemplate.update("DELETE FROM sales_order_item");
         jdbcTemplate.update("DELETE FROM sales_order");
         jdbcTemplate.update("DELETE FROM shopping_cart_item");
+        jdbcTemplate.update("DELETE FROM idempotency_record");
         jdbcTemplate.update("DELETE FROM inventory_ledger");
         jdbcTemplate.update("DELETE FROM inventory_reservation");
         jdbcTemplate.update("DELETE FROM inventory_stock");

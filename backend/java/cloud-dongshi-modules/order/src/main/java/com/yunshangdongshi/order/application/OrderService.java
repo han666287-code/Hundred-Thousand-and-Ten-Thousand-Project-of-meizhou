@@ -4,10 +4,9 @@ import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.infrastructure.transaction.TransactionRetryExecutor;
 import com.yunshangdongshi.inventory.application.InventoryService;
-import com.yunshangdongshi.order.domain.CartItemRecord;
+import com.yunshangdongshi.order.domain.CartItemView;
 import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
-import com.yunshangdongshi.order.persistence.CartMapper;
 import com.yunshangdongshi.order.persistence.OrderMapper;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.product.application.ProductService;
@@ -25,7 +24,7 @@ import java.util.UUID;
 @Service
 public class OrderService {
     private final OrderMapper orderMapper;
-    private final CartMapper cartMapper;
+    private final CartService cartService;
     private final ProductService productService;
     private final InventoryService inventoryService;
     private final FreightPolicy freightPolicy;
@@ -34,7 +33,7 @@ public class OrderService {
 
     public OrderService(
             OrderMapper orderMapper,
-            CartMapper cartMapper,
+            CartService cartService,
             ProductService productService,
             InventoryService inventoryService,
             FreightPolicy freightPolicy,
@@ -42,7 +41,7 @@ public class OrderService {
             TransactionRetryExecutor transactionRetryExecutor
     ) {
         this.orderMapper = orderMapper;
-        this.cartMapper = cartMapper;
+        this.cartService = cartService;
         this.productService = productService;
         this.inventoryService = inventoryService;
         this.freightPolicy = freightPolicy;
@@ -82,12 +81,19 @@ public class OrderService {
         if (existing != null) {
             return existing;
         }
-        List<CartItemRecord> cartItems = cartMapper.selected(userId, villageId);
+        List<CartItemView> cartItems = cartService.selectedForCheckout(userId, villageId);
         if (cartItems.isEmpty()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "没有选中可结算商品");
         }
+        for (CartItemView item : cartItems) {
+            if (!item.isValid()) {
+                throw new BusinessException(
+                        ErrorCode.CONFLICT, "购物车商品已失效：" + item.getInvalidReason()
+                );
+            }
+        }
         BigDecimal total = BigDecimal.ZERO;
-        for (CartItemRecord item : cartItems) {
+        for (CartItemView item : cartItems) {
             ProductRecord product = productService.getForOrder(item.getProductId());
             if (!"ON_SALE".equals(product.getStatus()) || product.getVillageId() != villageId) {
                 throw new BusinessException(ErrorCode.CONFLICT, "购物车商品已失效");
@@ -115,7 +121,7 @@ public class OrderService {
         orderMapper.insert(order);
 
         LocalDateTime expiresAt = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(15);
-        for (CartItemRecord item : cartItems) {
+        for (CartItemView item : cartItems) {
             ProductRecord product = productService.getForOrder(item.getProductId());
             BigDecimal subtotal = product.getSalePrice().multiply(BigDecimal.valueOf(item.getQuantity()));
             orderMapper.insertItem(new OrderItemRecord(
@@ -125,7 +131,7 @@ public class OrderService {
             inventoryService.reserve(order.getOrderNo(), villageId, item.getProductId(), item.getQuantity(), expiresAt);
         }
         orderMapper.history(order.getId(), "PENDING_PAYMENT", "CREATE", order.getOrderNo(), userId, null);
-        cartMapper.clearSelected(userId, villageId);
+        cartService.clearSelected(userId, villageId);
         return order;
     }
 

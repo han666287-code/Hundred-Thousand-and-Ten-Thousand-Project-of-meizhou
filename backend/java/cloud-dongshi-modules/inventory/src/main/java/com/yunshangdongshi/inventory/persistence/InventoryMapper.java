@@ -50,6 +50,17 @@ public interface InventoryMapper {
             SELECT id, village_id, product_id, available_quantity, reserved_quantity,
                    sold_quantity, warning_threshold, version
             FROM inventory_stock
+            WHERE product_id = #{productId} AND village_id = #{villageId}
+            """)
+    InventoryStock selectByProduct(
+            @Param("productId") long productId,
+            @Param("villageId") long villageId
+    );
+
+    @Select("""
+            SELECT id, village_id, product_id, available_quantity, reserved_quantity,
+                   sold_quantity, warning_threshold, version
+            FROM inventory_stock
             WHERE (#{villageId} IS NULL OR village_id = #{villageId})
             ORDER BY product_id
             """)
