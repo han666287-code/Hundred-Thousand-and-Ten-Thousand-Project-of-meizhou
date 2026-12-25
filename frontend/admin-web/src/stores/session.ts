@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import httpClient from '../services/http-client'
+import { clearIdempotencyKeys } from '../services/idempotency-key'
 
 interface AuthTokens {
   accessToken: string
@@ -32,6 +33,7 @@ export const useSessionStore = defineStore('session', {
       }
     },
     setTokens(tokens: AuthTokens) {
+      clearIdempotencyKeys()
       localStorage.setItem('cloud-dongshi-access-token', tokens.accessToken)
       localStorage.setItem('cloud-dongshi-refresh-token', tokens.refreshToken)
       this.authenticated = true
@@ -39,6 +41,7 @@ export const useSessionStore = defineStore('session', {
     clear() {
       localStorage.removeItem('cloud-dongshi-access-token')
       localStorage.removeItem('cloud-dongshi-refresh-token')
+      clearIdempotencyKeys()
       this.authenticated = false
       this.permissions = []
     },

@@ -1,3 +1,5 @@
+import { clearIdempotencyKeys } from './idempotency'
+
 const ACCESS_TOKEN = 'cloud-dongshi-access-token'
 const REFRESH_TOKEN = 'cloud-dongshi-refresh-token'
 
@@ -17,6 +19,7 @@ export function saveTokens(access: string, refresh: string): void {
 export function clearSession(): void {
   wx.removeStorageSync(ACCESS_TOKEN)
   wx.removeStorageSync(REFRESH_TOKEN)
+  clearIdempotencyKeys()
 }
 
 export function isAuthenticated(): boolean {
