@@ -21,6 +21,8 @@ import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentGateway;
+import com.yunshangdongshi.payment.application.PaymentMerchantService;
+import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
 import com.yunshangdongshi.payment.application.PaymentService;
 import com.yunshangdongshi.product.application.ProductAdministrationService;
@@ -122,6 +124,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private PaymentGateway paymentGateway;
+
+    @Autowired
+    private PaymentMerchantService paymentMerchantService;
+
+    @Autowired
+    private PaymentPlanQueryService paymentPlanQueryService;
 
     @Autowired
     private PaymentRecoveryService paymentRecoveryService;
@@ -593,6 +601,15 @@ class CommerceFlowIntegrationTest {
         assertNotNull(planNo);
         assertNotNull(channelTransactionNo);
         assertEquals("26.00", created.get("amount"));
+        assertEquals("26.00", created.get("wechatAmount"));
+        assertEquals("0.00", created.get("virtualCurrencyAmount"));
+        assertEquals("SANDBOX-MERCHANT", created.get("merchantConfigNo"));
+        assertEquals("1", created.get("compositionVersion"));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM payment_plan_component WHERE payment_plan_no = ? "
+                        + "AND channel_type = 'WECHAT' AND status = 'PENDING' AND amount = 26.00",
+                planNo
+        ));
 
         Map<String, String> replay = paymentService.createPayment(buyerId, order.getOrderNo(), "pay-key-1");
         assertEquals(planNo, replay.get("paymentPlanNo"));
@@ -634,6 +651,11 @@ class CommerceFlowIntegrationTest {
         ));
         assertEquals("SUCCESS", scalarString(
                 "SELECT status FROM payment_transaction WHERE channel_transaction_no = ?", channelTransactionNo
+        ));
+        assertEquals("SUCCESS", scalarString(
+                "SELECT status FROM payment_plan_component "
+                        + "WHERE payment_plan_no = ? AND channel_type = 'WECHAT'",
+                planNo
         ));
         var items = orderService.listItemsForUser(buyerId, order.getOrderNo());
         assertEquals(1, items.size());
@@ -1552,6 +1574,100 @@ class CommerceFlowIntegrationTest {
         assertEquals(1, summary.checked());
         assertEquals(1, summary.pending());
     }
+
+    @Test
+    void merchantMetadataIsDraftOnlyAndPaymentCompositionIsQueryable() {
+        var first = paymentMerchantService.registerDraft(
+                adminId,
+                new PaymentMerchantService.MerchantCommand(
+                        "WECHAT",
+                        "SERVICE_PROVIDER",
+                        "SP-001",
+                        "MCH-001",
+                        "SUB-001",
+                        "wx-app-001",
+                        "东石村经营主体",
+                        "VILLAGE",
+                        villageOne,
+                        "vault://payment/dongshi/wechat-v1",
+                        "v1",
+                        null
+                )
+        );
+        assertEquals("DRAFT", first.status());
+        assertEquals(1, first.version());
+        assertEquals("vault://payment/dongshi/wechat-v1", first.credentialRef());
+        var second = paymentMerchantService.registerDraft(
+                adminId,
+                new PaymentMerchantService.MerchantCommand(
+                        "WECHAT",
+                        "SERVICE_PROVIDER",
+                        "SP-001",
+                        "MCH-001",
+                        "SUB-001",
+                        "wx-app-001",
+                        "东石村经营主体",
+                        "VILLAGE",
+                        villageOne,
+                        "vault://payment/dongshi/wechat-v2",
+                        "v2",
+                        null
+                )
+        );
+        assertEquals(2, second.version());
+        assertEquals("DRAFT", second.status());
+        assertEquals(2, paymentMerchantService.list(adminId, villageOne).size());
+        BusinessException buyerDenied = assertThrows(BusinessException.class,
+                () -> paymentMerchantService.list(buyerId, villageOne));
+        assertEquals(ErrorCode.FORBIDDEN, buyerDenied.errorCode());
+        BusinessException missingSubMerchant = assertThrows(BusinessException.class,
+                () -> paymentMerchantService.registerDraft(
+                        adminId,
+                        new PaymentMerchantService.MerchantCommand(
+                                "WECHAT", "SERVICE_PROVIDER", "SP-001", null,
+                                " ", "wx-app-001", "东石村经营主体",
+                                "VILLAGE", villageOne, "vault://ref", "v1", null
+                        )
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, missingSubMerchant.errorCode());
+
+        var configStatus = paymentConfigurationService.status(adminId);
+        assertEquals(2, configStatus.merchantConfigCount());
+        assertTrue(configStatus.realMerchantActivationBlocked());
+        assertFalse(configStatus.realPaymentEnabled());
+
+        OrderRecord order = createOrder(2, "order-payment-composition");
+        Map<String, String> created = paymentService.createPayment(
+                buyerId, order.getOrderNo(), "pay-composition-key"
+        );
+        String planNo = created.get("paymentPlanNo");
+        assertEquals("SANDBOX-MERCHANT", created.get("merchantConfigNo"));
+        assertEquals("26.00", created.get("wechatAmount"));
+        assertEquals("0.00", created.get("virtualCurrencyAmount"));
+        assertEquals("SANDBOX-MERCHANT", scalarString(
+                "SELECT merchant_config_no FROM payment_plan WHERE payment_plan_no = ?",
+                planNo
+        ));
+
+        var buyerPlan = paymentPlanQueryService.getForUser(buyerId, planNo);
+        assertEquals(1, buyerPlan.components().size());
+        assertEquals("WECHAT", buyerPlan.components().get(0).channelType());
+        assertAmount("26.00", buyerPlan.components().get(0).amount());
+        assertEquals("PENDING", buyerPlan.components().get(0).status());
+        assertEquals(1, paymentPlanQueryService.getForAdmin(adminId, planNo).components().size());
+        BusinessException foreignPlan = assertThrows(BusinessException.class,
+                () -> paymentPlanQueryService.getForUser(otherUserId, planNo));
+        assertEquals(ErrorCode.NOT_FOUND, foreignPlan.errorCode());
+
+        paymentService.callback(
+                created.get("channelTransactionNo") + "|26.00|SUCCESS",
+                "sandbox-valid"
+        );
+        assertEquals("SUCCESS", paymentPlanQueryService.getForUser(
+                buyerId, planNo
+        ).components().get(0).status());
+    }
+
     @Test
     void paymentConfigurationStatusIsReadOnlyAndPermissionControlled() {
         var status = paymentConfigurationService.status(adminId);
@@ -2125,7 +2241,9 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM payment_exception");
         jdbcTemplate.update("DELETE FROM refund_order");
         jdbcTemplate.update("DELETE FROM payment_transaction");
+        jdbcTemplate.update("DELETE FROM payment_plan_component");
         jdbcTemplate.update("DELETE FROM payment_plan");
+        jdbcTemplate.update("DELETE FROM payment_merchant_config");
         jdbcTemplate.update("DELETE FROM order_address_change");
         jdbcTemplate.update("DELETE FROM order_cancellation_request");
         jdbcTemplate.update("DELETE FROM order_status_history");

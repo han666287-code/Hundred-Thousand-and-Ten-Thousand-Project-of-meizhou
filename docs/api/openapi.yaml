@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.17.0
+  version: 0.18.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -1094,6 +1094,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentConfigStatusResponse"
+
+  /admin/payments/merchants:
+    get:
+      operationId: listPaymentMerchants
+      summary: 查询支付商户元数据（需 payment:manage）
+      parameters:
+        - name: villageId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 商户元数据列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMerchantListResponse"
+    post:
+      operationId: registerPaymentMerchantDraft
+      summary: 登记村庄微信服务商模式商户元数据草稿（不激活真实支付）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMerchantRegisterRequest"
+      responses:
+        "200":
+          description: 商户草稿
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMerchantResponse"
+
+  /admin/payments/plans/{paymentPlanNo}:
+    get:
+      operationId: getPaymentPlanForAdmin
+      summary: 管理端查询支付计划及构成（需 payment:manage 与数据范围）
+      parameters:
+        - name: paymentPlanNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 支付计划及构成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentPlanViewResponse"
   /admin/aftersales/{no}/reissue:
     post:
       operationId: processAftersaleReissue
@@ -1668,6 +1721,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmptyResponse"
+
+  /payments/plans/{paymentPlanNo}:
+    get:
+      operationId: getMyPaymentPlan
+      summary: 查询本人支付计划及支付构成
+      parameters:
+        - name: paymentPlanNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 支付计划及构成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentPlanViewResponse"
 
   /aftersales:
     get:
@@ -2675,6 +2746,18 @@ components:
         amount:
           type: string
           description: 支付渠道交易号；首次与幂等重放均返回的金额字符串
+        wechatAmount:
+          type: string
+          description: 本次支付构成中的微信支付金额
+        virtualCurrencyAmount:
+          type: string
+          description: 本次支付构成中的教师虚拟币金额；P3 当前固定为 0.00
+        merchantConfigNo:
+          type: string
+          description: 支付计划固化的商户配置编号
+        compositionVersion:
+          type: string
+          description: 支付构成版本
     PaymentCreateResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"
@@ -2682,6 +2765,206 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/PaymentCreateData"
+    PaymentPlan:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        paymentPlanNo:
+          type: string
+        orderNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        villageId:
+          type: integer
+          format: int64
+        amount:
+          type: number
+        channel:
+          type: string
+        status:
+          type: string
+        merchantConfigId:
+          type: [integer, "null"]
+          format: int64
+        merchantConfigNo:
+          type: [string, "null"]
+        merchantConfigVersion:
+          type: [integer, "null"]
+        compositionVersion:
+          type: integer
+        wechatAmount:
+          type: number
+        virtualCurrencyAmount:
+          type: number
+    PaymentPlanComponent:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        paymentPlanNo:
+          type: string
+        componentNo:
+          type: integer
+        channelType:
+          type: string
+          enum: [WECHAT, TEACHER_VIRTUAL_CURRENCY]
+        amount:
+          type: number
+        accountRef:
+          type: [string, "null"]
+        merchantConfigId:
+          type: [integer, "null"]
+          format: int64
+        merchantConfigNo:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [PENDING, SUCCESS, CLOSED, FAILED]
+        externalTransactionNo:
+          type: [string, "null"]
+        resultSummary:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PaymentPlanView:
+      type: object
+      properties:
+        plan:
+          $ref: "#/components/schemas/PaymentPlan"
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentPlanComponent"
+    PaymentPlanViewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentPlanView"
+    PaymentMerchant:
+      type: object
+      properties:
+        id:
+          type: [integer, "null"]
+          format: int64
+        merchantConfigNo:
+          type: string
+        channel:
+          type: string
+          enum: [WECHAT]
+        providerMode:
+          type: string
+          enum: [SERVICE_PROVIDER, SANDBOX]
+        serviceProviderId:
+          type: string
+        merchantId:
+          type: [string, "null"]
+        subMerchantId:
+          type: [string, "null"]
+        appId:
+          type: string
+        legalEntityName:
+          type: string
+        scopeType:
+          type: string
+          enum: [VILLAGE, SANDBOX]
+        scopeId:
+          type: integer
+          format: int64
+        credentialRef:
+          type: string
+          description: 凭证系统引用，不是密钥原文
+        credentialVersion:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [DRAFT, ACTIVE, SANDBOX, DISABLED]
+        effectiveFrom:
+          type: string
+          format: date-time
+        effectiveTo:
+          type: [string, "null"]
+          format: date-time
+        version:
+          type: integer
+        createdBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PaymentMerchantResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentMerchant"
+    PaymentMerchantListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/PaymentMerchant"
+    PaymentMerchantRegisterRequest:
+      type: object
+      required:
+        - channel
+        - providerMode
+        - serviceProviderId
+        - subMerchantId
+        - appId
+        - legalEntityName
+        - scopeType
+        - scopeId
+        - credentialRef
+      properties:
+        channel:
+          type: string
+          enum: [WECHAT]
+        providerMode:
+          type: string
+          enum: [SERVICE_PROVIDER]
+        serviceProviderId:
+          type: string
+        merchantId:
+          type: [string, "null"]
+        subMerchantId:
+          type: string
+        appId:
+          type: string
+        legalEntityName:
+          type: string
+        scopeType:
+          type: string
+          enum: [VILLAGE]
+        scopeId:
+          type: integer
+          format: int64
+        credentialRef:
+          type: string
+          description: 凭证系统引用，不得提交密钥原文
+        credentialVersion:
+          type: [string, "null"]
+        effectiveTo:
+          type: [string, "null"]
+          format: date-time
     Aftersale:
       type: object
       properties:
@@ -2914,6 +3197,10 @@ components:
           type: string
         gapCode:
           type: string
+        merchantConfigCount:
+          type: integer
+        realMerchantActivationBlocked:
+          type: boolean
     PaymentConfigStatusResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"

@@ -25,6 +25,22 @@ public class SandboxPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public CreatedPayment create(CreateCommand command) {
+        String channelNo = "SBX-" + UUID.randomUUID();
+        states.put(
+                channelNo,
+                new SandboxState(PaymentState.PENDING, command.amount())
+        );
+        return new CreatedPayment(channelNo, Map.of(
+                "channel", "WECHAT_SANDBOX",
+                "channelTransactionNo", channelNo,
+                "amount", command.amount().toPlainString(),
+                "merchantConfigNo", command.merchant().merchantConfigNo(),
+                "subMerchantId", command.merchant().subMerchantId()
+        ));
+    }
+
+    @Override
     public VerifiedPayment verifyCallback(String payload, String signature) {
         if (!"sandbox-valid".equals(signature)) {
             throw new IllegalArgumentException("invalid signature");

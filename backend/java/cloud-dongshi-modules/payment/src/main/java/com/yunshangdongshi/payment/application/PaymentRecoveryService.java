@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -122,11 +123,29 @@ public class PaymentRecoveryService {
             return new RecoveryResult(paymentPlanNo, RecoveryState.PENDING, "渠道仍待支付");
         }
         if (queryResult.state() == PaymentGateway.PaymentState.SUCCESS) {
-            if (queryResult.amount() == null || queryResult.amount().compareTo(plan.amount()) != 0) {
+            BigDecimal expectedAmount = mapper.selectComponentAmount(
+                    plan.paymentPlanNo(), "WECHAT"
+            );
+            if (expectedAmount == null) {
+                expectedAmount = plan.amount();
+            }
+            if (queryResult.amount() == null
+                    || queryResult.amount().compareTo(expectedAmount) != 0) {
                 recordException(plan, channelTransactionNo, "AMOUNT_MISMATCH", "渠道金额与支付计划不一致");
                 return new RecoveryResult(paymentPlanNo, RecoveryState.UNKNOWN, "渠道金额不一致，未释放订单");
             }
             mapper.markTransactionSuccess(channelTransactionNo, "query:" + queryResult.message());
+            mapper.markComponentSuccess(
+                    plan.paymentPlanNo(),
+                    "WECHAT",
+                    channelTransactionNo,
+                    "WEIXIN 主动查询成功"
+            );
+            if (mapper.countPendingComponents(plan.paymentPlanNo()) > 0) {
+                return new RecoveryResult(
+                        paymentPlanNo, RecoveryState.PENDING, "其他支付构成仍待确认"
+                );
+            }
             if (mapper.markPlanPaid(paymentPlanNo) == 1) {
                 if (orderService.markPaid(plan.orderNo(), queryResult.amount())) {
                     return new RecoveryResult(
@@ -146,6 +165,10 @@ public class PaymentRecoveryService {
             recordException(plan, channelTransactionNo, "PAYMENT_STATE_CONFLICT", "渠道成功但支付计划状态更新失败");
             return new RecoveryResult(paymentPlanNo, RecoveryState.UNKNOWN, "支付状态冲突，需人工核对");
         }
+        mapper.markTransactionClosed(channelTransactionNo, "query:" + queryResult.message());
+        mapper.markComponentClosed(
+                paymentPlanNo, "WECHAT", "渠道查询已关闭"
+        );
         if (mapper.markPlanClosed(paymentPlanNo) == 1) {
             orderService.cancel(plan.orderNo(), "支付超时且渠道已关闭");
             return new RecoveryResult(paymentPlanNo, RecoveryState.CLOSED, "渠道已关闭，订单已取消并释放库存");

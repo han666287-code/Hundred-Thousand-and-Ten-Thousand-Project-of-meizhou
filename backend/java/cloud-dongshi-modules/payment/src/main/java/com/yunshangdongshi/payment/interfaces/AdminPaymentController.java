@@ -3,11 +3,20 @@ package com.yunshangdongshi.payment.interfaces;
 import com.yunshangdongshi.common.api.ApiResponse;
 import com.yunshangdongshi.common.request.RequestContext;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
+import com.yunshangdongshi.payment.application.PaymentMerchantService;
+import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
+import com.yunshangdongshi.payment.domain.PaymentMerchantRecord;
+import com.yunshangdongshi.payment.domain.PaymentPlanView;
 import com.yunshangdongshi.payment.persistence.PaymentMapper;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
@@ -15,13 +24,19 @@ import java.util.List;
 public class AdminPaymentController {
     private final PaymentConfigurationService configurationService;
     private final PaymentRecoveryService recoveryService;
+    private final PaymentMerchantService merchantService;
+    private final PaymentPlanQueryService planQueryService;
 
     public AdminPaymentController(
             PaymentConfigurationService configurationService,
-            PaymentRecoveryService recoveryService
+            PaymentRecoveryService recoveryService,
+            PaymentMerchantService merchantService,
+            PaymentPlanQueryService planQueryService
     ) {
         this.configurationService = configurationService;
         this.recoveryService = recoveryService;
+        this.merchantService = merchantService;
+        this.planQueryService = planQueryService;
     }
 
     @GetMapping("/config-status")
@@ -67,6 +82,73 @@ public class AdminPaymentController {
         return ApiResponse.success(null, RequestContext.currentRequestId());
     }
 
+    @GetMapping("/merchants")
+    public ApiResponse<List<PaymentMerchantRecord>> merchants(
+            Authentication auth,
+            @RequestParam(required = false) Long villageId
+    ) {
+        return ApiResponse.success(
+                merchantService.list(Long.parseLong(auth.getName()), villageId),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    @PostMapping("/merchants")
+    public ApiResponse<PaymentMerchantRecord> registerMerchant(
+            Authentication auth,
+            @Valid @RequestBody MerchantRequest request
+    ) {
+        return ApiResponse.success(
+                merchantService.registerDraft(
+                        Long.parseLong(auth.getName()),
+                        new PaymentMerchantService.MerchantCommand(
+                                request.channel(),
+                                request.providerMode(),
+                                request.serviceProviderId(),
+                                request.merchantId(),
+                                request.subMerchantId(),
+                                request.appId(),
+                                request.legalEntityName(),
+                                request.scopeType(),
+                                request.scopeId(),
+                                request.credentialRef(),
+                                request.credentialVersion(),
+                                request.effectiveTo()
+                        )
+                ),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    @GetMapping("/plans/{paymentPlanNo}")
+    public ApiResponse<PaymentPlanView> plan(
+            Authentication auth,
+            @PathVariable String paymentPlanNo
+    ) {
+        return ApiResponse.success(
+                planQueryService.getForAdmin(
+                        Long.parseLong(auth.getName()), paymentPlanNo
+                ),
+                RequestContext.currentRequestId()
+        );
+    }
+
     public record ResolveRequest(String resolution) {
+    }
+
+    public record MerchantRequest(
+            @NotBlank @Size(max = 32) String channel,
+            @NotBlank @Size(max = 32) String providerMode,
+            @NotBlank @Size(max = 128) String serviceProviderId,
+            @Size(max = 128) String merchantId,
+            @NotBlank @Size(max = 128) String subMerchantId,
+            @NotBlank @Size(max = 128) String appId,
+            @NotBlank @Size(max = 200) String legalEntityName,
+            @NotBlank @Size(max = 24) String scopeType,
+            @NotNull Long scopeId,
+            @NotBlank @Size(max = 255) String credentialRef,
+            @Size(max = 64) String credentialVersion,
+            LocalDateTime effectiveTo
+    ) {
     }
 }
