@@ -44,9 +44,13 @@ public class ConfigService {
         if (!List.of("STRING", "NUMBER", "BOOLEAN", "JSON").contains(input.configType())) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "配置类型不合法");
         }
+        Long storedScopeId = "PLATFORM".equals(input.scopeType()) ? 0L : input.scopeId();
+        if (!"PLATFORM".equals(input.scopeType()) && storedScopeId == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "配置范围编号不能为空");
+        }
         mapper.upsert(
                 input.scopeType(),
-                input.scopeId(),
+                storedScopeId,
                 input.configKey(),
                 input.configType(),
                 input.configValue(),

@@ -14,6 +14,7 @@ import ManagementShell from './ManagementShell.vue'
     <el-menu-item index="/platform/logistics">物流管理</el-menu-item>
     <el-menu-item index="/platform/aftersales">售后管理</el-menu-item>
     <el-menu-item index="/platform/payments">支付配置</el-menu-item>
+    <el-menu-item index="/platform/freight">运费规则</el-menu-item>
   </ManagementShell>
 </template>
 

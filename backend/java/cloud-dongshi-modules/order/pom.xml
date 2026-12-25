@@ -10,6 +10,7 @@
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-infrastructure</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-product</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-inventory</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-identity</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-system</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-organization</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.baomidou</groupId><artifactId>mybatis-plus-spring-boot4-starter</artifactId><version>${mybatis-plus.version}</version></dependency>

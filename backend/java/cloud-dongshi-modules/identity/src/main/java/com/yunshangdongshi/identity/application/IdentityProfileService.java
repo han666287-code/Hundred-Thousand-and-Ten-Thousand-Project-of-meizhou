@@ -84,6 +84,24 @@ public class IdentityProfileService {
         );
     }
 
+    public AddressSnapshot addressSnapshot(long userId, long addressId) {
+        UserAddress address = addressMapper.selectById(addressId);
+        if (address == null || address.getUserId() == null
+                || address.getUserId() != userId
+                || !"ACTIVE".equals(address.getStatus())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return new AddressSnapshot(
+                address.getId(),
+                address.getReceiverName(),
+                phoneCrypto.decrypt(address.getReceiverMobileEncrypted()),
+                address.getProvince(),
+                address.getCity(),
+                address.getDistrict(),
+                address.getDetailAddress()
+        );
+    }
+
     @Transactional
     public UserAddress createAddress(long userId, AddressCommand command) {
         if (!MOBILE.matcher(command.mobile()).matches()) {
@@ -169,6 +187,17 @@ public class IdentityProfileService {
             String district,
             String detailAddress,
             boolean defaultAddress
+    ) {
+    }
+
+    public record AddressSnapshot(
+            Long id,
+            String receiverName,
+            String receiverMobile,
+            String province,
+            String city,
+            String district,
+            String detailAddress
     ) {
     }
 }

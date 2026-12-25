@@ -57,6 +57,11 @@ const router = createRouter({
           path: 'payments',
           component: () => import('../../views/PaymentConfigView.vue'),
         },
+        {
+          path: 'freight',
+          component: () => import('../../views/FreightConfigView.vue'),
+          meta: { permission: 'config:read' },
+        },
       ],
     },
     {

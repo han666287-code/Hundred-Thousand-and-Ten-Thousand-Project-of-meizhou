@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.15.0
+  version: 0.16.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -548,6 +548,65 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CartMergeResponse"
+
+  /configs:
+    get:
+      operationId: listConfigs
+      summary: 按授权范围查询配置
+      parameters:
+        - name: scopeType
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [PLATFORM, ORGANIZATION, VILLAGE]
+        - name: scopeId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 配置列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigListResponse"
+    put:
+      operationId: upsertConfig
+      summary: 保存配置并递增版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfigUpsertRequest"
+      responses:
+        "200":
+          description: 配置保存成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /orders/freight-quote:
+    post:
+      operationId: quoteFreight
+      summary: 使用服务端购物车金额和收货地区生成运费报价
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FreightQuoteRequest"
+      responses:
+        "200":
+          description: 运费报价；未配置或超出配送范围时不生成收费金额
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreightQuoteResponse"
 
   /orders:
     post:
@@ -2063,6 +2122,9 @@ components:
           type: number
         freightAmount:
           type: number
+        freightRuleVersion:
+          type: [string, "null"]
+          description: 下单时固化的运费配置版本
         payAmount:
           type: number
         paidAmount:
@@ -2079,19 +2141,101 @@ components:
           type: string
     OrderCreateRequest:
       type: object
-      required: [villageId, receiverName, receiverMobile, receiverAddress]
+      required: [villageId]
+      anyOf:
+        - required: [addressId]
+        - required:
+            - receiverName
+            - receiverMobile
+            - receiverProvince
+            - receiverCity
+            - receiverDistrict
+            - receiverDetailAddress
       properties:
         villageId:
           type: integer
           format: int64
+        addressId:
+          type: integer
+          format: int64
+          description: 地址簿编号；提供时由服务端读取地址快照
         receiverName:
-          type: string
+          type: [string, "null"]
         receiverMobile:
-          type: string
-        receiverAddress:
-          type: string
+          type: [string, "null"]
+        receiverProvince:
+          type: [string, "null"]
+        receiverCity:
+          type: [string, "null"]
+        receiverDistrict:
+          type: [string, "null"]
+        receiverDetailAddress:
+          type: [string, "null"]
         remark:
           type: [string, "null"]
+    FreightQuoteRequest:
+      type: object
+      required: [villageId]
+      anyOf:
+        - required: [addressId]
+        - required:
+            - receiverName
+            - receiverMobile
+            - receiverProvince
+            - receiverCity
+            - receiverDistrict
+            - receiverDetailAddress
+      properties:
+        villageId:
+          type: integer
+          format: int64
+        addressId:
+          type: integer
+          format: int64
+        receiverName:
+          type: [string, "null"]
+        receiverMobile:
+          type: [string, "null"]
+        receiverProvince:
+          type: [string, "null"]
+        receiverCity:
+          type: [string, "null"]
+        receiverDistrict:
+          type: [string, "null"]
+        receiverDetailAddress:
+          type: [string, "null"]
+    FreightQuote:
+      type: object
+      properties:
+        villageId:
+          type: integer
+          format: int64
+        addressId:
+          type: [integer, "null"]
+          format: int64
+        deliveryMode:
+          type: string
+          enum: [EXPRESS]
+        goodsAmount:
+          type: number
+        freightAmount:
+          type: [number, "null"]
+        orderAmount:
+          type: [number, "null"]
+        status:
+          type: string
+          enum: [CONFIGURED, UNCONFIGURED, NOT_DELIVERABLE]
+        ruleVersion:
+          type: [string, "null"]
+        reason:
+          type: [string, "null"]
+    FreightQuoteResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/FreightQuote"
     OrderResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"
@@ -2108,6 +2252,50 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/Order"
+    ConfigRecord:
+      type: object
+      properties:
+        scopeType:
+          type: string
+          enum: [PLATFORM, ORGANIZATION, VILLAGE]
+        scopeId:
+          type: [integer, "null"]
+          format: int64
+        configKey:
+          type: string
+        configType:
+          type: string
+          enum: [STRING, NUMBER, BOOLEAN, JSON]
+        configValue:
+          type: [string, "null"]
+        version:
+          type: integer
+    ConfigListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/ConfigRecord"
+    ConfigUpsertRequest:
+      type: object
+      required: [scopeType, configKey, configType]
+      properties:
+        scopeType:
+          type: string
+          enum: [PLATFORM, ORGANIZATION, VILLAGE]
+        scopeId:
+          type: [integer, "null"]
+          format: int64
+        configKey:
+          type: string
+        configType:
+          type: string
+          enum: [STRING, NUMBER, BOOLEAN, JSON]
+        configValue:
+          type: [string, "null"]
     PaymentCreateRequest:
       type: object
       required: [orderNo]

@@ -4,12 +4,17 @@ import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.order.application.CartService;
+import com.yunshangdongshi.order.application.OrderContact;
 import com.yunshangdongshi.order.application.OrderService;
+import com.yunshangdongshi.order.domain.FreightQuoteStatus;
+import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.application.PaymentService;
 import com.yunshangdongshi.product.application.ProductPublicationService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
+import com.yunshangdongshi.system.application.ConfigService;
+import com.yunshangdongshi.system.domain.ConfigRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -30,6 +35,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,6 +74,9 @@ class MySqlCommerceIntegrationTest {
 
     @Autowired
     private PaymentService paymentService;
+
+    @Autowired
+    private ConfigService configService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -169,7 +178,7 @@ class MySqlCommerceIntegrationTest {
         BusinessException error = assertThrows(BusinessException.class,
                 () -> orderService.create(
                         buyerId, villageOne, "mysql-order-stock-fail",
-                        "张三", "13800000001", "平远县东石镇1号", null
+                        null, defaultContact(), null
                 ));
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
         assertTrue(error.getMessage().contains("库存不足"));
@@ -215,7 +224,7 @@ class MySqlCommerceIntegrationTest {
         BusinessException orderDenied = assertThrows(BusinessException.class,
                 () -> orderService.create(
                         buyerId, villageOne, "mysql-cart-limit-order",
-                        "张三", "13800000001", "平远县东石镇1号", null
+                        null, defaultContact(), null
                 ));
         assertEquals(ErrorCode.CONFLICT, orderDenied.errorCode());
         assertEquals(0, count(
@@ -239,10 +248,69 @@ class MySqlCommerceIntegrationTest {
         assertEquals(2, warnings.get(0).getWarningThreshold().intValue());
     }
 
+    @Test
+    void freightRuleVersionAndDeliveryScopeWorkOnMysql() {
+        cartService.add(buyerId, villageOne, productA, 2);
+        FreightQuoteView configured = orderService.quoteFreight(
+                buyerId, villageOne, null, defaultContact()
+        );
+        assertEquals(FreightQuoteStatus.CONFIGURED, configured.status());
+        assertEquals("flat_amount@1|delivery_scope@1", configured.ruleVersion());
+        assertAmount("6.00", configured.freightAmount());
+
+        OrderContact outside = new OrderContact(
+                "李四",
+                "13900000001",
+                "北京市",
+                "北京市",
+                "朝阳区",
+                "测试路1号"
+        );
+        FreightQuoteView notDeliverable = orderService.quoteFreight(
+                buyerId, villageOne, null, outside
+        );
+        assertEquals(FreightQuoteStatus.NOT_DELIVERABLE, notDeliverable.status());
+        assertNull(notDeliverable.freightAmount());
+        assertNull(notDeliverable.orderAmount());
+
+        configService.upsert(
+                adminId,
+                new ConfigRecord(
+                        "PLATFORM", null, "freight.flat_amount",
+                        "NUMBER", "7.50", 0
+                )
+        );
+        OrderRecord order = orderService.create(
+                buyerId,
+                villageOne,
+                "mysql-freight-rule-version",
+                null,
+                defaultContact(),
+                null
+        );
+        assertEquals("flat_amount@2|delivery_scope@1", order.getFreightRuleVersion());
+        assertAmount("27.50", order.getPayAmount());
+        assertEquals("平远县", scalarString(
+                "SELECT receiver_district FROM sales_order WHERE order_no = ?",
+                order.getOrderNo()
+        ));
+    }
+
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
-                buyerId, villageOne, idempotencyKey, "张三", "13800000001", "平远县东石镇1号", null
+                buyerId, villageOne, idempotencyKey, null, defaultContact(), null
+        );
+    }
+
+    private OrderContact defaultContact() {
+        return new OrderContact(
+                "张三",
+                "13800000001",
+                "广东省",
+                "梅州市",
+                "平远县",
+                "东石镇1号"
         );
     }
 
@@ -275,8 +343,18 @@ class MySqlCommerceIntegrationTest {
         jdbcTemplate.update("""
                 INSERT INTO sys_config(
                     scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
-                ) VALUES ('PLATFORM', NULL, 'freight.flat_amount', 'NUMBER', ?, 1, 'ACTIVE', ?)
+                ) VALUES ('PLATFORM', 0, 'freight.flat_amount', 'NUMBER', ?, 1, 'ACTIVE', ?)
                 """, amount, adminId);
+        jdbcTemplate.update("""
+                INSERT INTO sys_config(
+                    scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
+                ) VALUES (
+                    'PLATFORM', 0, 'freight.delivery_scope', 'JSON', ?, 1, 'ACTIVE', ?
+                )
+                """,
+                "[{\"province\":\"广东省\",\"city\":\"梅州市\",\"district\":\"平远县\"}]",
+                adminId
+        );
     }
 
     private void cleanBusinessTables() {
@@ -375,6 +453,10 @@ class MySqlCommerceIntegrationTest {
     private int scalarInt(String sql, Object... args) {
         Integer value = jdbcTemplate.queryForObject(sql, Integer.class, args);
         return value == null ? 0 : value;
+    }
+
+    private String scalarString(String sql, Object... args) {
+        return jdbcTemplate.queryForObject(sql, String.class, args);
     }
 
     private long count(String sql, Object... args) {

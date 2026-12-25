@@ -5,11 +5,15 @@ import com.yunshangdongshi.aftersale.application.AftersaleEvidenceService;
 import com.yunshangdongshi.aftersale.domain.AftersaleRecord;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.identity.application.IdentityProfileService;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.logistics.application.LogisticsService;
 import com.yunshangdongshi.order.application.CartService;
+import com.yunshangdongshi.order.application.OrderContact;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.CartItemView;
+import com.yunshangdongshi.order.domain.FreightQuoteStatus;
+import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentGateway;
@@ -25,7 +29,9 @@ import com.yunshangdongshi.product.domain.ProductRecord;
 import com.yunshangdongshi.product.domain.ProductTagRecord;
 import com.yunshangdongshi.review.application.ReviewService;
 import com.yunshangdongshi.review.domain.ProductReviewRecord;
+import com.yunshangdongshi.system.application.ConfigService;
 import com.yunshangdongshi.system.application.SensitiveWordService;
+import com.yunshangdongshi.system.domain.ConfigRecord;
 import com.yunshangdongshi.system.domain.SensitiveWordRuleRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -81,6 +88,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private SensitiveWordService sensitiveWordService;
+
+    @Autowired
+    private ConfigService configService;
+
+    @Autowired
+    private IdentityProfileService identityProfileService;
 
     @Autowired
     private InventoryService inventoryService;
@@ -125,6 +138,7 @@ class CommerceFlowIntegrationTest {
     private long villageTwo;
     private long categoryId;
     private long productA;
+    private long buyerAddressId;
 
     @BeforeEach
     void setUp() {
@@ -141,6 +155,18 @@ class CommerceFlowIntegrationTest {
         productA = createAndPublishProduct(villageOne, "平远脐橙", "10.00");
         inventoryService.adjust(adminId, villageOne, productA, 20, 2, "初始化库存");
         setFreight("6.00");
+        buyerAddressId = identityProfileService.createAddress(
+                buyerId,
+                new IdentityProfileService.AddressCommand(
+                        "张三",
+                        "13800000001",
+                        "广东省",
+                        "梅州市",
+                        "平远县",
+                        "东石镇1号",
+                        true
+                )
+        ).getId();
     }
 
     @Test
@@ -289,8 +315,7 @@ class CommerceFlowIntegrationTest {
         assertEquals("PURCHASE_LIMIT_EXCEEDED", limitInvalid.getInvalidCode());
         BusinessException limitOrder = assertThrows(BusinessException.class,
                 () -> orderService.create(
-                        buyerId, villageOne, "merge-limit-order",
-                        "张三", "13800000001", "平远县东石镇1号", null
+                        buyerId, villageOne, "merge-limit-order", buyerAddressId, null, null
                 ));
         assertEquals(ErrorCode.CONFLICT, limitOrder.errorCode());
         assertEquals(0, count(
@@ -308,8 +333,7 @@ class CommerceFlowIntegrationTest {
         assertEquals("INSUFFICIENT_STOCK", stockInvalid.getInvalidCode());
         BusinessException stockOrder = assertThrows(BusinessException.class,
                 () -> orderService.create(
-                        buyerId, villageOne, "merge-stock-order",
-                        "张三", "13800000001", "平远县东石镇1号", null
+                        buyerId, villageOne, "merge-stock-order", buyerAddressId, null, null
                 ));
         assertEquals(ErrorCode.CONFLICT, stockOrder.errorCode());
         assertEquals(0, count(
@@ -346,7 +370,7 @@ class CommerceFlowIntegrationTest {
     void orderCreatesImmutableSnapshotAndIsIdempotent() {
         cartService.add(buyerId, villageOne, productA, 2);
         OrderRecord order = orderService.create(
-                buyerId, villageOne, "order-idem-1", "张三", "13800000001", "平远县东石镇1号", "尽快发货"
+                buyerId, villageOne, "order-idem-1", buyerAddressId, null, "尽快发货"
         );
 
         OrderRecord loaded = orderService.get(order.getOrderNo());
@@ -355,9 +379,19 @@ class CommerceFlowIntegrationTest {
         assertAmount("20.00", loaded.getTotalAmount());
         assertAmount("6.00", loaded.getFreightAmount());
         assertAmount("26.00", loaded.getPayAmount());
-        assertEquals("平远县东石镇1号", scalarString(
+        assertEquals("广东省梅州市平远县东石镇1号", scalarString(
                 "SELECT receiver_address FROM sales_order WHERE order_no = ?", loaded.getOrderNo()
         ));
+        assertEquals("广东省", scalarString(
+                "SELECT receiver_province FROM sales_order WHERE order_no = ?", loaded.getOrderNo()
+        ));
+        assertEquals("梅州市", scalarString(
+                "SELECT receiver_city FROM sales_order WHERE order_no = ?", loaded.getOrderNo()
+        ));
+        assertEquals("平远县", scalarString(
+                "SELECT receiver_district FROM sales_order WHERE order_no = ?", loaded.getOrderNo()
+        ));
+        assertEquals("flat_amount@1|delivery_scope@1", loaded.getFreightRuleVersion());
         assertEquals("平远脐橙", scalarString(
                 "SELECT product_name FROM sales_order_item WHERE order_id = ?", loaded.getId()
         ));
@@ -376,7 +410,9 @@ class CommerceFlowIntegrationTest {
         assertEquals(0, count("SELECT COUNT(*) FROM shopping_cart_item WHERE user_id = ? AND selected = 1", buyerId));
 
         OrderRecord replay = orderService.create(
-                buyerId, villageOne, "order-idem-1", "李四", "13900000000", "其他地址", null
+                buyerId, villageOne, "order-idem-1", null,
+                new OrderContact("李四", "13900000000", "广东省", "梅州市", "平远县", "其他地址"),
+                null
         );
         assertEquals(order.getOrderNo(), replay.getOrderNo());
         assertEquals(1, count("SELECT COUNT(*) FROM sales_order WHERE user_id = ?", buyerId));
@@ -399,7 +435,7 @@ class CommerceFlowIntegrationTest {
         cartService.add(buyerId, villageOne, productA, 21);
         BusinessException error = assertThrows(BusinessException.class,
                 () -> orderService.create(
-                        buyerId, villageOne, "order-stock-fail", "张三", "13800000001", "平远县东石镇1号", null
+                        buyerId, villageOne, "order-stock-fail", buyerAddressId, null, null
                 ));
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
         assertTrue(error.getMessage().contains("库存不足"));
@@ -417,10 +453,18 @@ class CommerceFlowIntegrationTest {
     void freightMustBeConfiguredBeforeCreatingOrder() {
         jdbcTemplate.update("DELETE FROM sys_config");
         cartService.add(buyerId, villageOne, productA, 1);
+        FreightQuoteView quote = orderService.quoteFreight(
+                buyerId, villageOne, buyerAddressId, null
+        );
+        assertEquals(FreightQuoteStatus.UNCONFIGURED, quote.status());
+        assertNull(quote.freightAmount());
+        assertNull(quote.orderAmount());
+        assertNull(quote.ruleVersion());
+        assertTrue(quote.reason().contains("运费"));
 
         BusinessException error = assertThrows(BusinessException.class,
                 () -> orderService.create(
-                        buyerId, villageOne, "order-no-freight", "张三", "13800000001", "平远县东石镇1号", null
+                        buyerId, villageOne, "order-no-freight", buyerAddressId, null, null
                 ));
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
         assertTrue(error.getMessage().contains("运费"));
@@ -429,6 +473,105 @@ class CommerceFlowIntegrationTest {
         assertEquals(1, count(
                 "SELECT COUNT(*) FROM shopping_cart_item WHERE user_id = ? AND selected = 1", buyerId
         ));
+    }
+
+    @Test
+    void freightQuoteIncludesRuleVersionDeliveryScopeAndAddressSnapshot() {
+        cartService.add(buyerId, villageOne, productA, 2);
+
+        FreightQuoteView configured = orderService.quoteFreight(
+                buyerId, villageOne, buyerAddressId, null
+        );
+        assertEquals(FreightQuoteStatus.CONFIGURED, configured.status());
+        assertEquals("EXPRESS", configured.deliveryMode());
+        assertAmount("20.00", configured.goodsAmount());
+        assertAmount("6.00", configured.freightAmount());
+        assertAmount("26.00", configured.orderAmount());
+        assertEquals("flat_amount@1|delivery_scope@1", configured.ruleVersion());
+
+        long outsideAddressId = identityProfileService.createAddress(
+                buyerId,
+                new IdentityProfileService.AddressCommand(
+                        "李四",
+                        "13900000001",
+                        "北京市",
+                        "北京市",
+                        "朝阳区",
+                        "测试路1号",
+                        false
+                )
+        ).getId();
+        FreightQuoteView notDeliverable = orderService.quoteFreight(
+                buyerId, villageOne, outsideAddressId, null
+        );
+        assertEquals(FreightQuoteStatus.NOT_DELIVERABLE, notDeliverable.status());
+        assertNull(notDeliverable.freightAmount());
+        assertNull(notDeliverable.orderAmount());
+        assertEquals("flat_amount@1|delivery_scope@1", notDeliverable.ruleVersion());
+        BusinessException denied = assertThrows(BusinessException.class,
+                () -> orderService.create(
+                        buyerId, villageOne, "outside-scope", outsideAddressId, null, null
+                ));
+        assertEquals(ErrorCode.CONFLICT, denied.errorCode());
+        assertTrue(denied.getMessage().contains("配送范围"));
+        assertEquals(0, count("SELECT COUNT(*) FROM sales_order"));
+
+        cartService.add(otherUserId, villageOne, productA, 1);
+        BusinessException foreignAddress = assertThrows(BusinessException.class,
+                () -> orderService.quoteFreight(
+                        otherUserId, villageOne, buyerAddressId, null
+                ));
+        assertEquals(ErrorCode.NOT_FOUND, foreignAddress.errorCode());
+
+        configService.upsert(
+                adminId,
+                new ConfigRecord(
+                        "PLATFORM", null, "freight.flat_amount",
+                        "NUMBER", "7.50", 0
+                )
+        );
+        FreightQuoteView updated = orderService.quoteFreight(
+                buyerId, villageOne, buyerAddressId, null
+        );
+        assertEquals("flat_amount@2|delivery_scope@1", updated.ruleVersion());
+        assertAmount("7.50", updated.freightAmount());
+
+        OrderContact contact = new OrderContact(
+                "王五",
+                "13700000001",
+                "广东省",
+                "梅州市",
+                "平远县",
+                "东石镇2号"
+        );
+        OrderRecord order = orderService.create(
+                buyerId, villageOne, "freight-version-snapshot", null, contact, "规则版本快照"
+        );
+        assertEquals("flat_amount@2|delivery_scope@1", order.getFreightRuleVersion());
+        assertAmount("27.50", order.getPayAmount());
+        assertEquals("王五", scalarString(
+                "SELECT receiver_name FROM sales_order WHERE order_no = ?", order.getOrderNo()
+        ));
+        assertEquals("广东省梅州市平远县东石镇2号", scalarString(
+                "SELECT receiver_address FROM sales_order WHERE order_no = ?", order.getOrderNo()
+        ));
+        assertEquals("平远县", scalarString(
+                "SELECT receiver_district FROM sales_order WHERE order_no = ?", order.getOrderNo()
+        ));
+
+        cartService.add(buyerId, villageOne, productA, 1);
+        jdbcTemplate.update("""
+                UPDATE sys_config
+                SET config_value = '{"invalid":"scope"}'
+                WHERE config_key = 'freight.delivery_scope'
+                """);
+        BusinessException invalidConfig = assertThrows(BusinessException.class,
+                () -> orderService.quoteFreight(
+                        buyerId, villageOne, buyerAddressId, null
+                ));
+        assertEquals(ErrorCode.CONFLICT, invalidConfig.errorCode());
+        assertTrue(invalidConfig.getMessage().contains("配送范围配置不合法"));
+        assertEquals(1, count("SELECT COUNT(*) FROM sales_order"));
     }
 
     @Test
@@ -1668,7 +1811,7 @@ class CommerceFlowIntegrationTest {
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
-                buyerId, villageOne, idempotencyKey, "张三", "13800000001", "平远县东石镇1号", null
+                buyerId, villageOne, idempotencyKey, buyerAddressId, null, null
         );
     }
 
@@ -1745,8 +1888,18 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("""
                 INSERT INTO sys_config(
                     scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
-                ) VALUES ('PLATFORM', NULL, 'freight.flat_amount', 'NUMBER', ?, 1, 'ACTIVE', ?)
+                ) VALUES ('PLATFORM', 0, 'freight.flat_amount', 'NUMBER', ?, 1, 'ACTIVE', ?)
                 """, amount, adminId);
+        jdbcTemplate.update("""
+                INSERT INTO sys_config(
+                    scope_type, scope_id, config_key, config_type, config_value, version, status, updated_by
+                ) VALUES (
+                    'PLATFORM', 0, 'freight.delivery_scope', 'JSON', ?, 1, 'ACTIVE', ?
+                )
+                """,
+                "[{\"province\":\"广东省\",\"city\":\"梅州市\",\"district\":\"平远县\"}]",
+                adminId
+        );
     }
 
     private void cleanBusinessTables() {
@@ -1788,6 +1941,7 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM org_user_role");
         jdbcTemplate.update("DELETE FROM org_role_permission");
         jdbcTemplate.update("DELETE FROM org_role");
+        jdbcTemplate.update("DELETE FROM identity_user_address");
         jdbcTemplate.update("DELETE FROM identity_user");
         jdbcTemplate.update("DELETE FROM village");
     }

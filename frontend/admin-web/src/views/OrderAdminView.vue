@@ -6,6 +6,7 @@ interface Order {
   orderNo: string
   totalAmount: string
   freightAmount: string
+  freightRuleVersion: string | null
   payAmount: string
   orderStatus: string
   paymentStatus: string
@@ -43,6 +44,9 @@ async function search() {
       <el-descriptions-item label="订单状态">{{ order.orderStatus }}</el-descriptions-item>
       <el-descriptions-item label="商品金额">{{ order.totalAmount }}</el-descriptions-item>
       <el-descriptions-item label="运费">{{ order.freightAmount }}</el-descriptions-item>
+      <el-descriptions-item label="运费规则版本">
+        {{ order.freightRuleVersion ?? '历史订单未记录' }}
+      </el-descriptions-item>
       <el-descriptions-item label="应付金额">{{ order.payAmount }}</el-descriptions-item>
       <el-descriptions-item label="支付状态">{{ order.paymentStatus }}</el-descriptions-item>
       <el-descriptions-item label="履约状态">{{ order.deliveryStatus }}</el-descriptions-item>

@@ -10,13 +10,16 @@ import java.util.List;
 public interface OrderMapper {
     @Insert("""
             INSERT INTO sales_order(
-                order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                order_no, user_id, village_id, total_amount, freight_amount, freight_rule_version, pay_amount,
                 order_status, payment_status, delivery_status, receiver_name, receiver_mobile,
-                receiver_address, buyer_remark, idempotency_key
+                receiver_province, receiver_city, receiver_district, receiver_address,
+                buyer_remark, idempotency_key
             ) VALUES (
-                #{orderNo}, #{userId}, #{villageId}, #{totalAmount}, #{freightAmount}, #{payAmount},
+                #{orderNo}, #{userId}, #{villageId}, #{totalAmount}, #{freightAmount},
+                #{freightRuleVersion}, #{payAmount},
                 'PENDING_PAYMENT', 'UNPAID', 'NOT_SHIPPED', #{receiverName}, #{receiverMobile},
-                #{receiverAddress}, #{buyerRemark}, #{idempotencyKey}
+                #{receiverProvince}, #{receiverCity}, #{receiverDistrict}, #{receiverAddress},
+                #{buyerRemark}, #{idempotencyKey}
             )
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -40,16 +43,20 @@ public interface OrderMapper {
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                   freight_rule_version,
                    paid_amount, refunded_amount, order_status, payment_status, delivery_status,
-                   receiver_name, receiver_mobile, receiver_address, buyer_remark
+                   receiver_name, receiver_mobile, receiver_province, receiver_city,
+                   receiver_district, receiver_address, buyer_remark
             FROM sales_order WHERE order_no = #{orderNo}
             """)
     OrderRecord selectByOrderNo(@Param("orderNo") String orderNo);
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                   freight_rule_version,
                    paid_amount, refunded_amount, order_status, payment_status, delivery_status,
-                   receiver_name, receiver_mobile, receiver_address, buyer_remark
+                   receiver_name, receiver_mobile, receiver_province, receiver_city,
+                   receiver_district, receiver_address, buyer_remark
             FROM sales_order WHERE user_id = #{userId} AND idempotency_key = #{idempotencyKey}
             """)
     OrderRecord selectByIdempotency(@Param("userId") long userId, @Param("idempotencyKey") String key);
@@ -67,8 +74,10 @@ public interface OrderMapper {
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                   freight_rule_version,
                    paid_amount, refunded_amount, order_status, payment_status, delivery_status,
-                   receiver_name, receiver_mobile, receiver_address, buyer_remark
+                   receiver_name, receiver_mobile, receiver_province, receiver_city,
+                   receiver_district, receiver_address, buyer_remark
             FROM sales_order WHERE user_id = #{userId}
             ORDER BY id DESC LIMIT #{limit}
             """)

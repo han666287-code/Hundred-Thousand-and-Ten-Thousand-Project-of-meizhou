@@ -2,9 +2,14 @@ package com.yunshangdongshi.order.application;
 
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.identity.application.IdentityProfileService;
 import com.yunshangdongshi.infrastructure.transaction.TransactionRetryExecutor;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.order.domain.CartItemView;
+import com.yunshangdongshi.order.domain.DeliveryRegion;
+import com.yunshangdongshi.order.domain.FreightQuote;
+import com.yunshangdongshi.order.domain.FreightQuoteStatus;
+import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.order.persistence.OrderMapper;
@@ -18,16 +23,21 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class OrderService {
+    private static final Pattern MOBILE = Pattern.compile("^1[3-9]\\d{9}$");
+
     private final OrderMapper orderMapper;
     private final CartService cartService;
     private final ProductService productService;
     private final InventoryService inventoryService;
     private final FreightPolicy freightPolicy;
+    private final IdentityProfileService identityProfileService;
     private final PermissionService permissionService;
     private final TransactionRetryExecutor transactionRetryExecutor;
 
@@ -37,6 +47,7 @@ public class OrderService {
             ProductService productService,
             InventoryService inventoryService,
             FreightPolicy freightPolicy,
+            IdentityProfileService identityProfileService,
             PermissionService permissionService,
             TransactionRetryExecutor transactionRetryExecutor
     ) {
@@ -45,23 +56,51 @@ public class OrderService {
         this.productService = productService;
         this.inventoryService = inventoryService;
         this.freightPolicy = freightPolicy;
+        this.identityProfileService = identityProfileService;
         this.permissionService = permissionService;
         this.transactionRetryExecutor = transactionRetryExecutor;
+    }
+
+    public FreightQuoteView quoteFreight(
+            long userId,
+            long villageId,
+            Long addressId,
+            OrderContact contact
+    ) {
+        CheckoutSummary checkout = checkoutSummary(userId, villageId);
+        ResolvedContact resolvedContact = resolveContact(userId, addressId, contact);
+        FreightQuote quote = freightPolicy.quote(
+                villageId,
+                checkout.totalAmount(),
+                deliveryRegion(resolvedContact.contact())
+        );
+        BigDecimal orderAmount = quote.chargeable()
+                ? checkout.totalAmount().add(quote.freightAmount())
+                : null;
+        return new FreightQuoteView(
+                villageId,
+                resolvedContact.addressId(),
+                "EXPRESS",
+                checkout.totalAmount(),
+                quote.freightAmount(),
+                orderAmount,
+                quote.status(),
+                quote.ruleVersion(),
+                quote.reason()
+        );
     }
 
     public OrderRecord create(
             long userId,
             long villageId,
             String idempotencyKey,
-            String receiverName,
-            String receiverMobile,
-            String receiverAddress,
+            Long addressId,
+            OrderContact contact,
             String buyerRemark
     ) {
         try {
             return transactionRetryExecutor.execute(() -> createInTransaction(
-                    userId, villageId, idempotencyKey,
-                    receiverName, receiverMobile, receiverAddress, buyerRemark
+                    userId, villageId, idempotencyKey, addressId, contact, buyerRemark
             ));
         } catch (PessimisticLockingFailureException exception) {
             throw new BusinessException(ErrorCode.CONFLICT, "订单并发处理冲突，请稍后重试");
@@ -72,45 +111,33 @@ public class OrderService {
             long userId,
             long villageId,
             String idempotencyKey,
-            String receiverName,
-            String receiverMobile,
-            String receiverAddress,
+            Long addressId,
+            OrderContact contact,
             String buyerRemark
     ) {
         OrderRecord existing = orderMapper.selectByIdempotency(userId, idempotencyKey);
         if (existing != null) {
             return existing;
         }
-        List<CartItemView> cartItems = cartService.selectedForCheckout(userId, villageId);
-        if (cartItems.isEmpty()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "没有选中可结算商品");
-        }
-        for (CartItemView item : cartItems) {
-            if (!item.isValid()) {
-                throw new BusinessException(
-                        ErrorCode.CONFLICT, "购物车商品已失效：" + item.getInvalidReason()
-                );
-            }
-        }
-        BigDecimal total = BigDecimal.ZERO;
-        for (CartItemView item : cartItems) {
-            ProductRecord product = productService.getForOrder(item.getProductId());
-            if (!"ON_SALE".equals(product.getStatus()) || product.getVillageId() != villageId) {
-                throw new BusinessException(ErrorCode.CONFLICT, "购物车商品已失效");
-            }
-            total = total.add(product.getSalePrice().multiply(BigDecimal.valueOf(item.getQuantity())));
-        }
-        BigDecimal freight = freightPolicy.calculate(villageId, total);
+        CheckoutSummary checkout = checkoutSummary(userId, villageId);
+        ResolvedContact resolvedContact = resolveContact(userId, addressId, contact);
+        FreightQuote quote = requireChargeableQuote(villageId, checkout, resolvedContact.contact());
+        BigDecimal total = checkout.totalAmount();
         OrderRecord order = new OrderRecord();
         order.setOrderNo("ORD-" + UUID.randomUUID());
         order.setUserId(userId);
         order.setVillageId(villageId);
         order.setTotalAmount(total);
-        order.setFreightAmount(freight);
-        order.setPayAmount(total.add(freight));
-        order.setReceiverName(receiverName);
-        order.setReceiverMobile(receiverMobile);
-        order.setReceiverAddress(receiverAddress);
+        order.setFreightAmount(quote.freightAmount());
+        order.setFreightRuleVersion(quote.ruleVersion());
+        order.setPayAmount(total.add(quote.freightAmount()));
+        OrderContact deliveryContact = resolvedContact.contact();
+        order.setReceiverName(deliveryContact.receiverName());
+        order.setReceiverMobile(deliveryContact.receiverMobile());
+        order.setReceiverProvince(deliveryContact.province());
+        order.setReceiverCity(deliveryContact.city());
+        order.setReceiverDistrict(deliveryContact.district());
+        order.setReceiverAddress(deliveryContact.fullAddress());
         order.setBuyerRemark(buyerRemark);
         order.setIdempotencyKey(idempotencyKey);
         order.setOrderStatus("PENDING_PAYMENT");
@@ -121,18 +148,140 @@ public class OrderService {
         orderMapper.insert(order);
 
         LocalDateTime expiresAt = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(15);
-        for (CartItemView item : cartItems) {
-            ProductRecord product = productService.getForOrder(item.getProductId());
-            BigDecimal subtotal = product.getSalePrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+        for (CheckoutLine line : checkout.lines()) {
             orderMapper.insertItem(new OrderItemRecord(
-                    null, order.getId(), item.getProductId(), product.getName(),
-                    product.getSalePrice(), item.getQuantity(), subtotal
+                    null, order.getId(), line.product().getId(), line.product().getName(),
+                    line.product().getSalePrice(), line.quantity(), line.subtotal()
             ));
-            inventoryService.reserve(order.getOrderNo(), villageId, item.getProductId(), item.getQuantity(), expiresAt);
+            inventoryService.reserve(
+                    order.getOrderNo(),
+                    villageId,
+                    line.product().getId(),
+                    line.quantity(),
+                    expiresAt
+            );
         }
         orderMapper.history(order.getId(), "PENDING_PAYMENT", "CREATE", order.getOrderNo(), userId, null);
         cartService.clearSelected(userId, villageId);
         return order;
+    }
+
+    private CheckoutSummary checkoutSummary(long userId, long villageId) {
+        List<CartItemView> cartItems = cartService.selectedForCheckout(userId, villageId);
+        if (cartItems.isEmpty()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "没有选中可结算商品");
+        }
+        List<CheckoutLine> lines = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+        for (CartItemView item : cartItems) {
+            if (!item.isValid()) {
+                throw new BusinessException(
+                        ErrorCode.CONFLICT, "购物车商品已失效：" + item.getInvalidReason()
+                );
+            }
+            ProductRecord product = productService.getForOrder(item.getProductId());
+            if (!"ON_SALE".equals(product.getStatus()) || product.getVillageId() != villageId) {
+                throw new BusinessException(ErrorCode.CONFLICT, "购物车商品已失效");
+            }
+            BigDecimal subtotal = product.getSalePrice()
+                    .multiply(BigDecimal.valueOf(item.getQuantity()));
+            total = total.add(subtotal);
+            lines.add(new CheckoutLine(product, item.getQuantity(), subtotal));
+        }
+        return new CheckoutSummary(List.copyOf(lines), total);
+    }
+
+    private FreightQuote requireChargeableQuote(
+            long villageId,
+            CheckoutSummary checkout,
+            OrderContact contact
+    ) {
+        FreightQuote quote = freightPolicy.quote(
+                villageId,
+                checkout.totalAmount(),
+                deliveryRegion(contact)
+        );
+        if (quote.status() == FreightQuoteStatus.UNCONFIGURED) {
+            throw new BusinessException(ErrorCode.CONFLICT, quote.reason());
+        }
+        if (quote.status() == FreightQuoteStatus.NOT_DELIVERABLE) {
+            throw new BusinessException(ErrorCode.CONFLICT, quote.reason());
+        }
+        if (!quote.chargeable()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "运费报价状态异常");
+        }
+        return quote;
+    }
+
+    private ResolvedContact resolveContact(
+            long userId,
+            Long addressId,
+            OrderContact contact
+    ) {
+        if (addressId != null) {
+            IdentityProfileService.AddressSnapshot address =
+                    identityProfileService.addressSnapshot(userId, addressId);
+            return new ResolvedContact(
+                    address.id(),
+                    validatedContact(
+                            address.receiverName(),
+                            address.receiverMobile(),
+                            address.province(),
+                            address.city(),
+                            address.district(),
+                            address.detailAddress()
+                    )
+            );
+        }
+        if (contact == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择收货地址或填写完整收货信息");
+        }
+        return new ResolvedContact(null, validatedContact(
+                contact.receiverName(),
+                contact.receiverMobile(),
+                contact.province(),
+                contact.city(),
+                contact.district(),
+                contact.detailAddress()
+        ));
+    }
+
+    private OrderContact validatedContact(
+            String receiverName,
+            String receiverMobile,
+            String province,
+            String city,
+            String district,
+            String detailAddress
+    ) {
+        String normalizedName = requiredText(receiverName, "收货人", 100);
+        String normalizedMobile = requiredText(receiverMobile, "收货手机号", 11);
+        if (!MOBILE.matcher(normalizedMobile).matches()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "收货手机号格式不正确");
+        }
+        return new OrderContact(
+                normalizedName,
+                normalizedMobile,
+                requiredText(province, "收货省份", 50),
+                requiredText(city, "收货城市", 50),
+                requiredText(district, "收货区县", 50),
+                requiredText(detailAddress, "详细地址", 500)
+        );
+    }
+
+    private String requiredText(String value, String fieldName, int maxLength) {
+        if (value == null || value.isBlank()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, fieldName + "不能为空");
+        }
+        String normalized = value.trim();
+        if (normalized.length() > maxLength) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, fieldName + "过长");
+        }
+        return normalized;
+    }
+
+    private DeliveryRegion deliveryRegion(OrderContact contact) {
+        return new DeliveryRegion(contact.province(), contact.city(), contact.district());
     }
 
     public OrderRecord getForUser(long userId, String orderNo) {
@@ -221,6 +370,25 @@ public class OrderService {
         if (orderMapper.addRefunded(orderNo, amount) != 1) {
             throw new BusinessException(ErrorCode.CONFLICT, "订单退款状态更新失败");
         }
+    }
+
+    private record CheckoutLine(
+            ProductRecord product,
+            int quantity,
+            BigDecimal subtotal
+    ) {
+    }
+
+    private record CheckoutSummary(
+            List<CheckoutLine> lines,
+            BigDecimal totalAmount
+    ) {
+    }
+
+    private record ResolvedContact(
+            Long addressId,
+            OrderContact contact
+    ) {
     }
 }
 

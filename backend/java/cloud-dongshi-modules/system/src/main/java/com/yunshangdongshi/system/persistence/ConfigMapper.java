@@ -9,7 +9,9 @@ import java.util.List;
 
 public interface ConfigMapper {
     @Select("""
-            SELECT scope_type, scope_id, config_key, config_type, config_value, version
+            SELECT scope_type,
+                   CASE WHEN scope_type = 'PLATFORM' THEN NULL ELSE scope_id END AS scope_id,
+                   config_key, config_type, config_value, version
             FROM sys_config
             WHERE status = 'ACTIVE'
               AND (#{scopeType} IS NULL OR scope_type = #{scopeType})
@@ -34,7 +36,7 @@ public interface ConfigMapper {
                 config_value = VALUES(config_value),
                 version = version + 1,
                 updated_by = VALUES(updated_by),
-                updated_at = UTC_TIMESTAMP(3)
+                updated_at = CURRENT_TIMESTAMP(3)
             """)
     int upsert(
             @Param("scopeType") String scopeType,

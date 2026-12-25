@@ -2,12 +2,14 @@ package com.yunshangdongshi.order.interfaces;
 
 import com.yunshangdongshi.common.api.ApiResponse;
 import com.yunshangdongshi.common.request.RequestContext;
+import com.yunshangdongshi.order.application.OrderContact;
 import com.yunshangdongshi.order.application.OrderService;
+import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,8 +30,24 @@ public class OrderController {
     ) {
         return ApiResponse.success(service.create(
                 Long.parseLong(auth.getName()), request.villageId(), idempotencyKey,
-                request.receiverName(), request.receiverMobile(), request.receiverAddress(), request.remark()
+                request.addressId(), contact(request), request.remark()
         ), RequestContext.currentRequestId());
+    }
+
+    @PostMapping("/freight-quote")
+    public ApiResponse<FreightQuoteView> quoteFreight(
+            Authentication auth,
+            @Valid @RequestBody FreightQuoteRequest request
+    ) {
+        return ApiResponse.success(
+                service.quoteFreight(
+                        Long.parseLong(auth.getName()),
+                        request.villageId(),
+                        request.addressId(),
+                        contact(request)
+                ),
+                RequestContext.currentRequestId()
+        );
     }
 
     @GetMapping("/{orderNo}")
@@ -74,11 +92,49 @@ public class OrderController {
 
     public record CreateRequest(
             @NotNull Long villageId,
-            @NotBlank String receiverName,
-            @NotBlank String receiverMobile,
-            @NotBlank String receiverAddress,
-            String remark
+            Long addressId,
+            @Size(max = 100) String receiverName,
+            @Size(max = 11) String receiverMobile,
+            @Size(max = 50) String receiverProvince,
+            @Size(max = 50) String receiverCity,
+            @Size(max = 50) String receiverDistrict,
+            @Size(max = 500) String receiverDetailAddress,
+            @Size(max = 100) String remark
     ) {
+    }
+
+    public record FreightQuoteRequest(
+            @NotNull Long villageId,
+            Long addressId,
+            @Size(max = 100) String receiverName,
+            @Size(max = 11) String receiverMobile,
+            @Size(max = 50) String receiverProvince,
+            @Size(max = 50) String receiverCity,
+            @Size(max = 50) String receiverDistrict,
+            @Size(max = 500) String receiverDetailAddress
+    ) {
+    }
+
+    private static OrderContact contact(CreateRequest request) {
+        return new OrderContact(
+                request.receiverName(),
+                request.receiverMobile(),
+                request.receiverProvince(),
+                request.receiverCity(),
+                request.receiverDistrict(),
+                request.receiverDetailAddress()
+        );
+    }
+
+    private static OrderContact contact(FreightQuoteRequest request) {
+        return new OrderContact(
+                request.receiverName(),
+                request.receiverMobile(),
+                request.receiverProvince(),
+                request.receiverCity(),
+                request.receiverDistrict(),
+                request.receiverDetailAddress()
+        );
     }
 }
 
