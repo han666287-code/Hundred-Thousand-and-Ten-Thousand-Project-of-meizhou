@@ -27,6 +27,7 @@ public class FileService {
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
     private static final List<String> ALLOWED_MIME_TYPES = List.of(
             "image/jpeg", "image/png", "image/webp",
+            "video/mp4",
             "application/pdf",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "application/vnd.ms-excel",
@@ -151,6 +152,16 @@ public class FileService {
         FileMetadataRecord metadata = requireOwnedActiveFile(userId, fileNo);
         if (metadata.getMimeType() == null || !metadata.getMimeType().startsWith("image/")) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "文件必须为图片");
+        }
+        return metadata;
+    }
+
+    public FileMetadataRecord requireOwnedEvidenceFile(long userId, String fileNo) {
+        FileMetadataRecord metadata = requireOwnedActiveFile(userId, fileNo);
+        String mimeType = metadata.getMimeType();
+        if (mimeType == null
+                || !(mimeType.startsWith("image/") || mimeType.startsWith("video/"))) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "售后凭证必须为图片或视频");
         }
         return metadata;
     }

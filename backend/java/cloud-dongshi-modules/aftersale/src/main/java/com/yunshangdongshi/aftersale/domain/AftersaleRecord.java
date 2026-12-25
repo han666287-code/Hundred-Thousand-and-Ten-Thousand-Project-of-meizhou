@@ -2,6 +2,8 @@ package com.yunshangdongshi.aftersale.domain;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 public class AftersaleRecord {
     private Long id;
@@ -23,6 +25,16 @@ public class AftersaleRecord {
     private Long operatorUserId;
     private LocalDateTime completedAt;
     private LocalDateTime confirmedAt;
+    private boolean evidenceExempt;
+    private String evidenceExemptReason;
+    private String duplicateRiskStatus;
+    private String duplicateRiskReason;
+    private LocalDateTime revokedAt;
+    private String disputeStatus;
+    private String disputeReason;
+    private LocalDateTime disputedAt;
+    private List<AftersaleEvidenceRecord> evidence = new ArrayList<>();
+    private List<AftersaleActionRecord> actions = new ArrayList<>();
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -62,4 +74,28 @@ public class AftersaleRecord {
     public void setCompletedAt(LocalDateTime completedAt) { this.completedAt = completedAt; }
     public LocalDateTime getConfirmedAt() { return confirmedAt; }
     public void setConfirmedAt(LocalDateTime confirmedAt) { this.confirmedAt = confirmedAt; }
+    public boolean isEvidenceExempt() { return evidenceExempt; }
+    public void setEvidenceExempt(boolean evidenceExempt) { this.evidenceExempt = evidenceExempt; }
+    public String getEvidenceExemptReason() { return evidenceExemptReason; }
+    public void setEvidenceExemptReason(String evidenceExemptReason) { this.evidenceExemptReason = evidenceExemptReason; }
+    public String getDuplicateRiskStatus() { return duplicateRiskStatus; }
+    public void setDuplicateRiskStatus(String duplicateRiskStatus) { this.duplicateRiskStatus = duplicateRiskStatus; }
+    public String getDuplicateRiskReason() { return duplicateRiskReason; }
+    public void setDuplicateRiskReason(String duplicateRiskReason) { this.duplicateRiskReason = duplicateRiskReason; }
+    public LocalDateTime getRevokedAt() { return revokedAt; }
+    public void setRevokedAt(LocalDateTime revokedAt) { this.revokedAt = revokedAt; }
+    public String getDisputeStatus() { return disputeStatus; }
+    public void setDisputeStatus(String disputeStatus) { this.disputeStatus = disputeStatus; }
+    public String getDisputeReason() { return disputeReason; }
+    public void setDisputeReason(String disputeReason) { this.disputeReason = disputeReason; }
+    public LocalDateTime getDisputedAt() { return disputedAt; }
+    public void setDisputedAt(LocalDateTime disputedAt) { this.disputedAt = disputedAt; }
+    public List<AftersaleEvidenceRecord> getEvidence() { return evidence; }
+    public void setEvidence(List<AftersaleEvidenceRecord> evidence) {
+        this.evidence = evidence == null ? new ArrayList<>() : evidence;
+    }
+    public List<AftersaleActionRecord> getActions() { return actions; }
+    public void setActions(List<AftersaleActionRecord> actions) {
+        this.actions = actions == null ? new ArrayList<>() : actions;
+    }
 }

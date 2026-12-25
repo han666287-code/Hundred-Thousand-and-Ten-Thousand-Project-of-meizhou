@@ -58,6 +58,10 @@ public class FileMetadataRecord {
         this.sizeBytes = sizeBytes;
     }
 
+    public String getSha256() {
+        return sha256;
+    }
+
     public void setSha256(String sha256) {
         this.sha256 = sha256;
     }

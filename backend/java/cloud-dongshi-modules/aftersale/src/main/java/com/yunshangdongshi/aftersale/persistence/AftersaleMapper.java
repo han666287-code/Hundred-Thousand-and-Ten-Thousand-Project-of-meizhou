@@ -25,7 +25,9 @@ public interface AftersaleMapper {
                    aftersale_type, reason, status, user_confirmed, problem_level,
                    resolution_type, resolution_summary, compensation_amount,
                    compensation_basis, negotiated_result, operator_user_id,
-                   completed_at, confirmed_at
+                   completed_at, confirmed_at, evidence_exempt, evidence_exempt_reason,
+                   duplicate_risk_status, duplicate_risk_reason, revoked_at,
+                   dispute_status, dispute_reason, disputed_at
             FROM aftersale_case WHERE aftersale_no = #{no}
             """)
     AftersaleRecord select(@Param("no") String aftersaleNo);
@@ -35,7 +37,9 @@ public interface AftersaleMapper {
                    aftersale_type, reason, status, user_confirmed, problem_level,
                    resolution_type, resolution_summary, compensation_amount,
                    compensation_basis, negotiated_result, operator_user_id,
-                   completed_at, confirmed_at
+                   completed_at, confirmed_at, evidence_exempt, evidence_exempt_reason,
+                   duplicate_risk_status, duplicate_risk_reason, revoked_at,
+                   dispute_status, dispute_reason, disputed_at
             FROM aftersale_case
             WHERE village_id = #{villageId}
               AND (#{status} IS NULL OR status = #{status})
@@ -53,7 +57,9 @@ public interface AftersaleMapper {
                    aftersale_type, reason, status, user_confirmed, problem_level,
                    resolution_type, resolution_summary, compensation_amount,
                    compensation_basis, negotiated_result, operator_user_id,
-                   completed_at, confirmed_at
+                   completed_at, confirmed_at, evidence_exempt, evidence_exempt_reason,
+                   duplicate_risk_status, duplicate_risk_reason, revoked_at,
+                   dispute_status, dispute_reason, disputed_at
             FROM aftersale_case
             WHERE user_id = #{userId}
             ORDER BY id DESC
@@ -66,6 +72,88 @@ public interface AftersaleMapper {
 
     @Update("UPDATE aftersale_case SET status = #{status} WHERE aftersale_no = #{no} AND status <> #{status}")
     int updateStatus(@Param("no") String no, @Param("status") String status);
+
+    @Select("""
+            SELECT COUNT(*) FROM aftersale_case
+            WHERE order_item_id = #{orderItemId}
+              AND aftersale_type = 'COMPENSATION'
+              AND status = 'COMPLETED'
+            """)
+    int countCompletedCompensationByOrderItem(@Param("orderItemId") long orderItemId);
+
+    @Update("""
+            UPDATE aftersale_case
+            SET status = 'WAITING_SUPPLEMENT'
+            WHERE aftersale_no = #{no} AND status = 'PENDING'
+            """)
+    int requestSupplement(@Param("no") String no);
+
+    @Update("""
+            UPDATE aftersale_case
+            SET status = 'PENDING'
+            WHERE aftersale_no = #{no} AND status = 'WAITING_SUPPLEMENT'
+            """)
+    int submitSupplement(@Param("no") String no);
+
+    @Update("""
+            UPDATE aftersale_case
+            SET status = 'REVOKED', revoked_at = CURRENT_TIMESTAMP
+            WHERE aftersale_no = #{no}
+              AND user_id = #{userId}
+              AND status IN ('PENDING', 'WAITING_SUPPLEMENT')
+            """)
+    int withdraw(@Param("no") String no, @Param("userId") long userId);
+
+    @Update("""
+            UPDATE aftersale_case
+            SET evidence_exempt = 1, evidence_exempt_reason = #{reason}
+            WHERE aftersale_no = #{no} AND status = 'PENDING'
+            """)
+    int waiveEvidence(@Param("no") String no, @Param("reason") String reason);
+
+    @Update("""
+            UPDATE aftersale_case
+            SET duplicate_risk_status = 'SUSPECTED',
+                duplicate_risk_reason = #{reason}
+            WHERE aftersale_no = #{no}
+              AND status NOT IN ('REVOKED', 'REJECTED')
+            """)
+    int markDuplicateRisk(@Param("no") String no, @Param("reason") String reason);
+
+    @Update("""
+            UPDATE aftersale_case
+            SET duplicate_risk_status = #{riskStatus},
+                status = #{status},
+                duplicate_risk_reason = #{reason}
+            WHERE aftersale_no = #{no}
+              AND duplicate_risk_status = 'SUSPECTED'
+              AND status = #{expectedStatus}
+            """)
+    int reviewDuplicateRisk(
+            @Param("no") String no,
+            @Param("riskStatus") String riskStatus,
+            @Param("status") String status,
+            @Param("reason") String reason,
+            @Param("expectedStatus") String expectedStatus
+    );
+
+    @Update("""
+            UPDATE aftersale_case
+            SET dispute_status = 'OPEN',
+                dispute_reason = #{reason},
+                disputed_at = CURRENT_TIMESTAMP,
+                user_confirmed = 0
+            WHERE aftersale_no = #{no}
+              AND user_id = #{userId}
+              AND status = 'COMPLETED'
+              AND dispute_status = 'NONE'
+              AND (user_confirmed IS NULL OR user_confirmed = 0)
+            """)
+    int openDispute(
+            @Param("no") String no,
+            @Param("userId") long userId,
+            @Param("reason") String reason
+    );
 
     @Update("""
             UPDATE aftersale_case

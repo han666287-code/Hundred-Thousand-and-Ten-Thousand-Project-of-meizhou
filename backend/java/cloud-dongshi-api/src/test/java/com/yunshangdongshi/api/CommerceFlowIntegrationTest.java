@@ -1,6 +1,7 @@
 package com.yunshangdongshi.api;
 
 import com.yunshangdongshi.aftersale.application.AftersaleService;
+import com.yunshangdongshi.aftersale.application.AftersaleEvidenceService;
 import com.yunshangdongshi.aftersale.domain.AftersaleRecord;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
@@ -104,6 +105,9 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private AftersaleService aftersaleService;
+
+    @Autowired
+    private AftersaleEvidenceService aftersaleEvidenceService;
 
     @Autowired
     private LogisticsService logisticsService;
@@ -382,7 +386,10 @@ class CommerceFlowIntegrationTest {
                 "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderReissue.getId()
         );
         AftersaleRecord reissueRecord = aftersaleService.create(
-                buyerId, orderReissue.getOrderNo(), itemReissue, "REISSUE", "少发1件"
+                buyerId, orderReissue.getOrderNo(), itemReissue, "REISSUE", "少发1件",
+                List.of(insertFileMetadata(
+                        buyerId, villageOne, "AFT-REISSUE-1", "image/png"
+                ))
         );
         BusinessException buyerResponse = assertThrows(BusinessException.class,
                 () -> aftersaleService.processReissue(buyerId, reissueRecord.getAftersaleNo(), 1, "越权补发"));
@@ -424,7 +431,10 @@ class CommerceFlowIntegrationTest {
                 "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderExchange.getId()
         );
         AftersaleRecord exchangeRecord = aftersaleService.create(
-                buyerId, orderExchange.getOrderNo(), itemExchange, "EXCHANGE", "尺码不合适"
+                buyerId, orderExchange.getOrderNo(), itemExchange, "EXCHANGE", "尺码不合适",
+                List.of(insertFileMetadata(
+                        buyerId, villageOne, "AFT-EXCHANGE-1", "image/png"
+                ))
         );
         aftersaleService.processExchange(adminId, exchangeRecord.getAftersaleNo(), 1, "换货出库");
         assertEquals(15, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
@@ -443,7 +453,10 @@ class CommerceFlowIntegrationTest {
                 "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, orderComp.getId()
         );
         AftersaleRecord compRecord = aftersaleService.create(
-                buyerId, orderComp.getOrderNo(), itemComp, "COMPENSATION", "部分受损"
+                buyerId, orderComp.getOrderNo(), itemComp, "COMPENSATION", "部分受损",
+                List.of(insertFileMetadata(
+                        buyerId, villageOne, "AFT-COMP-1", "image/png"
+                ))
         );
         BusinessException tooMuch = assertThrows(BusinessException.class,
                 () -> aftersaleService.processCompensation(
@@ -497,19 +510,28 @@ class CommerceFlowIntegrationTest {
         );
 
         BusinessException invalidType = assertThrows(BusinessException.class,
-                () -> aftersaleService.create(buyerId, order.getOrderNo(), orderItemId, "UNKNOWN", "破损"));
+                () -> aftersaleService.create(
+                        buyerId, order.getOrderNo(), orderItemId, "UNKNOWN", "破损", List.of()
+                ));
         assertEquals(ErrorCode.BAD_REQUEST, invalidType.errorCode());
 
         BusinessException foreign = assertThrows(BusinessException.class,
-                () -> aftersaleService.create(otherUserId, order.getOrderNo(), orderItemId, "RETURN_REFUND", "破损"));
+                () -> aftersaleService.create(
+                        otherUserId, order.getOrderNo(), orderItemId, "RETURN_REFUND", "破损", List.of()
+                ));
         assertEquals(ErrorCode.BAD_REQUEST, foreign.errorCode());
 
         BusinessException invalidItem = assertThrows(BusinessException.class,
-                () -> aftersaleService.create(buyerId, order.getOrderNo(), 999999L, "RETURN_REFUND", "破损"));
+                () -> aftersaleService.create(
+                        buyerId, order.getOrderNo(), 999999L, "RETURN_REFUND", "破损", List.of()
+                ));
         assertEquals(ErrorCode.BAD_REQUEST, invalidItem.errorCode());
 
         AftersaleRecord record = aftersaleService.create(
-                buyerId, order.getOrderNo(), orderItemId, "RETURN_REFUND", "商品破损"
+                buyerId, order.getOrderNo(), orderItemId, "RETURN_REFUND", "商品破损",
+                List.of(insertFileMetadata(
+                        buyerId, villageOne, "AFT-REFUND-1", "image/png"
+                ))
         );
         assertEquals("PENDING", record.getStatus());
         assertTrue(record.getAftersaleNo().startsWith("AFT-"));
@@ -561,6 +583,262 @@ class CommerceFlowIntegrationTest {
         assertEquals(ErrorCode.CONFLICT, repeatedWithNewKey.errorCode());
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
     }
+
+    @Test
+    void aftersaleRequiresEvidenceSupportsSupplementAndWithdraw() {
+        OrderRecord order = createPaidOrder(2, "order-aftersale-evidence-1", "pay-aftersale-evidence-1");
+        Long itemId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, order.getId()
+        );
+        BusinessException missingEvidence = assertThrows(BusinessException.class,
+                () -> aftersaleService.create(
+                        buyerId, order.getOrderNo(), itemId, "RETURN_REFUND", "商品破损", List.of()
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, missingEvidence.errorCode());
+        assertEquals(0, count(
+                "SELECT COUNT(*) FROM aftersale_case WHERE order_no = ?", order.getOrderNo()
+        ));
+
+        String foreignFile = insertFileMetadata(
+                adminId, villageOne, "AFT-FOREIGN-EVIDENCE", "image/png"
+        );
+        BusinessException foreignEvidence = assertThrows(BusinessException.class,
+                () -> aftersaleService.create(
+                        buyerId, order.getOrderNo(), itemId, "RETURN_REFUND", "商品破损",
+                        List.of(foreignFile)
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, foreignEvidence.errorCode());
+
+        String textFile = insertFileMetadata(
+                buyerId, villageOne, "AFT-TEXT-EVIDENCE", "text/plain"
+        );
+        BusinessException invalidType = assertThrows(BusinessException.class,
+                () -> aftersaleService.create(
+                        buyerId, order.getOrderNo(), itemId, "RETURN_REFUND", "商品破损",
+                        List.of(textFile)
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, invalidType.errorCode());
+
+        String videoFile = insertFileMetadata(
+                buyerId, villageOne, "AFT-VIDEO-EVIDENCE", "video/mp4"
+        );
+        BusinessException videoWithoutImage = assertThrows(BusinessException.class,
+                () -> aftersaleService.create(
+                        buyerId, order.getOrderNo(), itemId, "RETURN_REFUND", "商品破损",
+                        List.of(videoFile)
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, videoWithoutImage.errorCode());
+
+        String imageFile = insertFileMetadata(
+                buyerId, villageOne, "AFT-IMAGE-EVIDENCE", "image/png"
+        );
+        AftersaleRecord record = aftersaleService.create(
+                buyerId, order.getOrderNo(), itemId, "RETURN_REFUND", "商品破损",
+                List.of(imageFile, videoFile)
+        );
+        assertEquals(2, record.getEvidence().size());
+        assertEquals(1, record.getEvidence().stream()
+                .filter(evidence -> "IMAGE".equals(evidence.getEvidenceType())).count());
+        assertEquals(1, record.getEvidence().stream()
+                .filter(evidence -> "VIDEO".equals(evidence.getEvidenceType())).count());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM aftersale_action WHERE aftersale_no = ? AND action_type = 'CREATE'",
+                record.getAftersaleNo()
+        ));
+
+        long villageManager = insertUser("USR-AFTERSALE-EVIDENCE");
+        grantVillage(villageManager, villageOne, "aftersale:manage");
+        aftersaleEvidenceService.requestSupplement(
+                villageManager, record.getAftersaleNo(), "请补充包装另一面的照片"
+        );
+        assertEquals("WAITING_SUPPLEMENT", scalarString(
+                "SELECT status FROM aftersale_case WHERE aftersale_no = ?", record.getAftersaleNo()
+        ));
+        BusinessException processingBlocked = assertThrows(BusinessException.class,
+                () -> aftersaleService.processRefund(
+                        villageManager, record.getAftersaleNo(),
+                        new BigDecimal("10.00"), "waiting-supplement-refund"
+                ));
+        assertEquals(ErrorCode.CONFLICT, processingBlocked.errorCode());
+
+        String supplementFile = insertFileMetadata(
+                buyerId, villageOne, "AFT-SUPPLEMENT-EVIDENCE", "image/png"
+        );
+        BusinessException foreignSupplement = assertThrows(BusinessException.class,
+                () -> aftersaleEvidenceService.submitSupplement(
+                        otherUserId, record.getAftersaleNo(), List.of(supplementFile), "越权补材"
+                ));
+        assertEquals(ErrorCode.NOT_FOUND, foreignSupplement.errorCode());
+        assertEquals(3, aftersaleEvidenceService.submitSupplement(
+                buyerId, record.getAftersaleNo(), List.of(supplementFile), "补充包装照片"
+        ).size());
+        assertEquals("PENDING", scalarString(
+                "SELECT status FROM aftersale_case WHERE aftersale_no = ?", record.getAftersaleNo()
+        ));
+
+        aftersaleService.withdraw(buyerId, record.getAftersaleNo());
+        assertEquals("REVOKED", scalarString(
+                "SELECT status FROM aftersale_case WHERE aftersale_no = ?", record.getAftersaleNo()
+        ));
+        aftersaleService.withdraw(buyerId, record.getAftersaleNo());
+        BusinessException revokedProcessing = assertThrows(BusinessException.class,
+                () -> aftersaleService.processRefund(
+                        villageManager, record.getAftersaleNo(),
+                        new BigDecimal("10.00"), "revoked-refund"
+                ));
+        assertEquals(ErrorCode.CONFLICT, revokedProcessing.errorCode());
+        assertEquals(4, count(
+                "SELECT COUNT(*) FROM aftersale_action WHERE aftersale_no = ?",
+                record.getAftersaleNo()
+        ));
+    }
+
+    @Test
+    void aftersaleDuplicateEvidenceRequiresManualReviewAndBlocksRepeatCompensation() {
+        OrderRecord order = createPaidOrder(1, "order-aftersale-risk-1", "pay-aftersale-risk-1");
+        Long itemId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, order.getId()
+        );
+        String sharedSha = "d".repeat(64);
+        String imageFile = insertFileMetadataWithSha(
+                buyerId, villageOne, "AFT-RISK-SHARED", "image/png", sharedSha
+        );
+        AftersaleRecord withdrawn = aftersaleService.create(
+                buyerId, order.getOrderNo(), itemId, "REISSUE", "少发1件", List.of(imageFile)
+        );
+        aftersaleService.withdraw(buyerId, withdrawn.getAftersaleNo());
+
+        AftersaleRecord suspected = aftersaleService.create(
+                buyerId, order.getOrderNo(), itemId, "REISSUE", "再次反馈少发", List.of(imageFile)
+        );
+        assertEquals("SUSPECTED", scalarString(
+                "SELECT duplicate_risk_status FROM aftersale_case WHERE aftersale_no = ?",
+                suspected.getAftersaleNo()
+        ));
+        assertEquals("SUSPECTED", scalarString(
+                "SELECT duplicate_status FROM aftersale_evidence WHERE aftersale_no = ?",
+                suspected.getAftersaleNo()
+        ));
+        BusinessException blockedByRisk = assertThrows(BusinessException.class,
+                () -> aftersaleService.processReissue(
+                        adminId, suspected.getAftersaleNo(), 1, "待核查"
+                ));
+        assertEquals(ErrorCode.CONFLICT, blockedByRisk.errorCode());
+        BusinessException riskWithoutReason = assertThrows(BusinessException.class,
+                () -> aftersaleEvidenceService.reviewDuplicateRisk(
+                        adminId, suspected.getAftersaleNo(), "CLEAR_DUPLICATE", null
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, riskWithoutReason.errorCode());
+        aftersaleEvidenceService.reviewDuplicateRisk(
+                adminId, suspected.getAftersaleNo(), "CLEAR_DUPLICATE", "核实为同一次实拍"
+        );
+        assertEquals("CLEARED", scalarString(
+                "SELECT duplicate_risk_status FROM aftersale_case WHERE aftersale_no = ?",
+                suspected.getAftersaleNo()
+        ));
+        aftersaleService.processReissue(
+                adminId, suspected.getAftersaleNo(), 1, "人工排除重复风险后补发"
+        );
+        assertEquals("COMPLETED", scalarString(
+                "SELECT status FROM aftersale_case WHERE aftersale_no = ?", suspected.getAftersaleNo()
+        ));
+
+        AftersaleRecord confirmedDuplicate = aftersaleService.create(
+                buyerId, order.getOrderNo(), itemId, "REISSUE", "第三次使用同图", List.of(imageFile)
+        );
+        aftersaleEvidenceService.reviewDuplicateRisk(
+                adminId, confirmedDuplicate.getAftersaleNo(), "CONFIRM_DUPLICATE", "确认复用历史凭证"
+        );
+        assertEquals("REJECTED", scalarString(
+                "SELECT status FROM aftersale_case WHERE aftersale_no = ?",
+                confirmedDuplicate.getAftersaleNo()
+        ));
+        BusinessException rejectedProcessing = assertThrows(BusinessException.class,
+                () -> aftersaleService.processReissue(
+                        adminId, confirmedDuplicate.getAftersaleNo(), 1, "不应处理"
+                ));
+        assertEquals(ErrorCode.CONFLICT, rejectedProcessing.errorCode());
+
+        OrderRecord compensationOrder = createPaidOrder(
+                1, "order-aftersale-comp-repeat", "pay-aftersale-comp-repeat"
+        );
+        Long compensationItem = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?",
+                Long.class, compensationOrder.getId()
+        );
+        AftersaleRecord compensation = aftersaleService.create(
+                buyerId, compensationOrder.getOrderNo(), compensationItem, "COMPENSATION", "部分受损",
+                List.of(insertFileMetadata(
+                        buyerId, villageOne, "AFT-COMP-REPEAT-1", "image/png"
+                ))
+        );
+        aftersaleService.processCompensation(
+                adminId, compensation.getAftersaleNo(), new BigDecimal("5.00"),
+                "MINOR", "按受损部分计算", "协商补偿5元", null, "aftersale-repeat-comp-1"
+        );
+        BusinessException repeatCompensation = assertThrows(BusinessException.class,
+                () -> aftersaleService.create(
+                        buyerId, compensationOrder.getOrderNo(), compensationItem,
+                        "COMPENSATION", "再次申请补偿",
+                        List.of(insertFileMetadata(
+                                buyerId, villageOne, "AFT-COMP-REPEAT-2", "image/png"
+                        ))
+                ));
+        assertEquals(ErrorCode.CONFLICT, repeatCompensation.errorCode());
+    }
+
+    @Test
+    void aftersaleEvidenceCanBeWaivedForLegacyCaseAndResultCanBeDisputed() {
+        OrderRecord order = createPaidOrder(1, "order-aftersale-waive", "pay-aftersale-waive");
+        Long itemId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?", Long.class, order.getId()
+        );
+        String legacyNo = "AFT-LEGACY-EVIDENCE";
+        jdbcTemplate.update("""
+                INSERT INTO aftersale_case(
+                    aftersale_no, order_no, order_item_id, village_id, user_id,
+                    aftersale_type, reason, status
+                ) VALUES (?, ?, ?, ?, ?, 'RETURN_REFUND', '历史纸质申请', 'PENDING')
+                """, legacyNo, order.getOrderNo(), itemId, villageOne, buyerId);
+        long villageManager = insertUser("USR-AFTERSALE-WAIVE");
+        grantVillage(villageManager, villageOne, "aftersale:manage");
+        BusinessException noProof = assertThrows(BusinessException.class,
+                () -> aftersaleService.processRefund(
+                        villageManager, legacyNo, new BigDecimal("5.00"), "legacy-no-proof"
+                ));
+        assertEquals(ErrorCode.CONFLICT, noProof.errorCode());
+        BusinessException waiveNoReason = assertThrows(BusinessException.class,
+                () -> aftersaleEvidenceService.waiveEvidence(villageManager, legacyNo, null));
+        assertEquals(ErrorCode.BAD_REQUEST, waiveNoReason.errorCode());
+        aftersaleEvidenceService.waiveEvidence(
+                villageManager, legacyNo, "历史纸质申请无法补传电子图片"
+        );
+        assertEquals(1, scalarInt(
+                "SELECT evidence_exempt FROM aftersale_case WHERE aftersale_no = ?", legacyNo
+        ));
+        aftersaleService.processRefund(
+                villageManager, legacyNo, new BigDecimal("5.00"), "legacy-waived-refund"
+        );
+
+        BusinessException disputeWithoutImage = assertThrows(BusinessException.class,
+                () -> aftersaleEvidenceService.disputeResult(
+                        buyerId, legacyNo, "补偿金额有异议", List.of()
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, disputeWithoutImage.errorCode());
+        String disputeImage = insertFileMetadata(
+                buyerId, villageOne, "AFT-DISPUTE-IMAGE", "image/png"
+        );
+        aftersaleEvidenceService.disputeResult(
+                buyerId, legacyNo, "退款金额与实际损失不一致", List.of(disputeImage)
+        );
+        assertEquals("OPEN", scalarString(
+                "SELECT dispute_status FROM aftersale_case WHERE aftersale_no = ?", legacyNo
+        ));
+        BusinessException confirmAfterDispute = assertThrows(BusinessException.class,
+                () -> aftersaleService.confirmResult(buyerId, legacyNo));
+        assertEquals(ErrorCode.CONFLICT, confirmAfterDispute.errorCode());
+    }
+
     @Test
     void logisticsSupportsMultiplePackagesExceptionsAndUrges() {
         OrderRecord order = createPaidOrder(1, "order-log-ops-1", "pay-log-ops-1");
@@ -1254,6 +1532,18 @@ class CommerceFlowIntegrationTest {
     }
 
     private String insertFileMetadata(long ownerUserId, long villageId, String fileKey, String mime) {
+        String sha256 = String.format("%64s", Integer.toHexString(fileKey.hashCode()))
+                .replace(' ', '0');
+        return insertFileMetadataWithSha(ownerUserId, villageId, fileKey, mime, sha256);
+    }
+
+    private String insertFileMetadataWithSha(
+            long ownerUserId,
+            long villageId,
+            String fileKey,
+            String mime,
+            String sha256
+    ) {
         String fileNo = ("FIL-" + fileKey).replace("-", "");
         if (fileNo.length() > 64) {
             fileNo = fileNo.substring(0, 64);
@@ -1263,7 +1553,7 @@ class CommerceFlowIntegrationTest {
                     file_no, object_key, original_name, mime_type, size_bytes, sha256,
                     owner_user_id, village_id, business_type, sensitivity, scan_status, status
                 ) VALUES (?, ?, 'asset.bin', ?, 128, ?, ?, ?, 'PRODUCT_ASSET', 'INTERNAL', 'CLEAN', 'ACTIVE')
-                """, fileNo, "p2/media/" + fileNo + ".bin", mime, "a".repeat(64), ownerUserId, villageId);
+                """, fileNo, "p2/media/" + fileNo + ".bin", mime, sha256, ownerUserId, villageId);
         return fileNo;
     }
 
@@ -1298,6 +1588,8 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM logistics_tracking");
         jdbcTemplate.update("DELETE FROM shipment_package");
         jdbcTemplate.update("DELETE FROM aftersale_outbound");
+        jdbcTemplate.update("DELETE FROM aftersale_action");
+        jdbcTemplate.update("DELETE FROM aftersale_evidence");
         jdbcTemplate.update("DELETE FROM aftersale_case");
         jdbcTemplate.update("DELETE FROM payment_exception");
         jdbcTemplate.update("DELETE FROM refund_order");
