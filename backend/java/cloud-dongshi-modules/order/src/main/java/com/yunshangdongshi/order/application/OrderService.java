@@ -2,6 +2,7 @@ package com.yunshangdongshi.order.application;
 
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.infrastructure.transaction.TransactionRetryExecutor;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.order.domain.CartItemRecord;
 import com.yunshangdongshi.order.domain.OrderItemRecord;
@@ -11,6 +12,7 @@ import com.yunshangdongshi.order.persistence.OrderMapper;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,7 @@ public class OrderService {
     private final InventoryService inventoryService;
     private final FreightPolicy freightPolicy;
     private final PermissionService permissionService;
+    private final TransactionRetryExecutor transactionRetryExecutor;
 
     public OrderService(
             OrderMapper orderMapper,
@@ -35,7 +38,8 @@ public class OrderService {
             ProductService productService,
             InventoryService inventoryService,
             FreightPolicy freightPolicy,
-            PermissionService permissionService
+            PermissionService permissionService,
+            TransactionRetryExecutor transactionRetryExecutor
     ) {
         this.orderMapper = orderMapper;
         this.cartMapper = cartMapper;
@@ -43,10 +47,29 @@ public class OrderService {
         this.inventoryService = inventoryService;
         this.freightPolicy = freightPolicy;
         this.permissionService = permissionService;
+        this.transactionRetryExecutor = transactionRetryExecutor;
     }
 
-    @Transactional
     public OrderRecord create(
+            long userId,
+            long villageId,
+            String idempotencyKey,
+            String receiverName,
+            String receiverMobile,
+            String receiverAddress,
+            String buyerRemark
+    ) {
+        try {
+            return transactionRetryExecutor.execute(() -> createInTransaction(
+                    userId, villageId, idempotencyKey,
+                    receiverName, receiverMobile, receiverAddress, buyerRemark
+            ));
+        } catch (PessimisticLockingFailureException exception) {
+            throw new BusinessException(ErrorCode.CONFLICT, "订单并发处理冲突，请稍后重试");
+        }
+    }
+
+    private OrderRecord createInTransaction(
             long userId,
             long villageId,
             String idempotencyKey,

@@ -5,9 +5,12 @@ import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.inventory.domain.InventoryStock;
 import com.yunshangdongshi.inventory.domain.InventoryWarningView;
 import com.yunshangdongshi.inventory.persistence.InventoryMapper;
+import com.yunshangdongshi.infrastructure.transaction.TransactionRetryExecutor;
 import com.yunshangdongshi.organization.application.PermissionService;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -18,10 +21,16 @@ import java.util.UUID;
 public class InventoryService {
     private final InventoryMapper mapper;
     private final PermissionService permissionService;
+    private final TransactionRetryExecutor transactionRetryExecutor;
 
-    public InventoryService(InventoryMapper mapper, PermissionService permissionService) {
+    public InventoryService(
+            InventoryMapper mapper,
+            PermissionService permissionService,
+            TransactionRetryExecutor transactionRetryExecutor
+    ) {
         this.mapper = mapper;
         this.permissionService = permissionService;
+        this.transactionRetryExecutor = transactionRetryExecutor;
     }
 
     public List<InventoryStock> list(long userId, Long villageId) {
@@ -65,8 +74,27 @@ public class InventoryService {
         );
     }
 
-    @Transactional
     public void reserve(String orderNo, long villageId, long productId, int quantity, LocalDateTime expiresAt) {
+        boolean inOuterTransaction = TransactionSynchronizationManager.isActualTransactionActive();
+        try {
+            transactionRetryExecutor.execute(() ->
+                    reserveInTransaction(orderNo, villageId, productId, quantity, expiresAt)
+            );
+        } catch (PessimisticLockingFailureException exception) {
+            if (inOuterTransaction) {
+                throw exception;
+            }
+            throw new BusinessException(ErrorCode.CONFLICT, "库存并发冲突，请稍后重试");
+        }
+    }
+
+    private void reserveInTransaction(
+            String orderNo,
+            long villageId,
+            long productId,
+            int quantity,
+            LocalDateTime expiresAt
+    ) {
         if (mapper.reserveAtomic(productId, villageId, quantity) != 1) {
             throw new BusinessException(ErrorCode.CONFLICT, "库存不足");
         }
