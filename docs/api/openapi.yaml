@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.24.0
+  version: 0.25.0
   description: >-
     P1 至 P4 已实现业务接口契约。接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -2471,6 +2471,95 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommissionAdjustmentConfirmResponse"
+
+  /admin/finance-reports:
+    get:
+      operationId: queryFinanceReport
+      summary: 查询财务事实报表（需 finance:report:read 与数据范围）
+      parameters:
+        - name: fromInclusive
+          in: query
+          required: true
+          description: 下单时间范围起点，UTC，包含该时刻
+          schema:
+            type: string
+            format: date-time
+        - name: toExclusive
+          in: query
+          required: true
+          description: 下单时间范围终点，UTC，不包含该时刻
+          schema:
+            type: string
+            format: date-time
+        - name: villageId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: 财务事实汇总与订单明细；金额与退款、佣金分列
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceReportResponse"
+
+  /admin/finance-reports/export:
+    get:
+      operationId: exportFinanceReport
+      summary: 导出财务事实报表（需 finance:report:read 与 finance:report:export）
+      parameters:
+        - name: fromInclusive
+          in: query
+          required: true
+          description: 下单时间范围起点，UTC，包含该时刻
+          schema:
+            type: string
+            format: date-time
+        - name: toExclusive
+          in: query
+          required: true
+          description: 下单时间范围终点，UTC，不包含该时刻
+          schema:
+            type: string
+            format: date-time
+        - name: villageId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: XLSX 文件，包含“汇总”和“明细”工作表；导出任务和审计同步留痕
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            X-Export-No:
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
 
 components:
   parameters:
@@ -5294,6 +5383,137 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/CommissionAdjustmentConfirmResult"
+    FinanceReportSummary:
+      type: object
+      properties:
+        orderCount:
+          type: integer
+          format: int64
+        paidOrderCount:
+          type: integer
+          format: int64
+        goodsAmount:
+          type: number
+        freightAmount:
+          type: number
+        orderPayableAmount:
+          type: number
+        paidAmount:
+          type: number
+        paidWechatAmount:
+          type: number
+        paidVirtualAmount:
+          type: number
+        refundAmount:
+          type: number
+        refundWechatAmount:
+          type: number
+        refundVirtualAmount:
+          type: number
+        commissionBase:
+          type: number
+        accruedCommissionAmount:
+          type: number
+          description: 未舍入佣金应计，不等于已结算佣金
+        confirmedCommissionAdjustmentAmount:
+          type: number
+        pendingCommissionAdjustmentCount:
+          type: integer
+          format: int64
+    FinanceReportRow:
+      type: object
+      properties:
+        orderNo:
+          type: string
+        villageId:
+          type: integer
+          format: int64
+        orderStatus:
+          type: string
+        paymentStatus:
+          type: string
+        deliveryStatus:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        paidAt:
+          type: [string, "null"]
+          format: date-time
+        goodsAmount:
+          type: number
+        freightAmount:
+          type: number
+        orderPayableAmount:
+          type: number
+        paidAmount:
+          type: number
+        paidWechatAmount:
+          type: number
+        paidVirtualAmount:
+          type: number
+        refundAmount:
+          type: number
+        refundWechatAmount:
+          type: number
+        refundVirtualAmount:
+          type: number
+        accrualStatus:
+          type: [string, "null"]
+          enum: [CALCULATED, RATE_UNCONFIGURED, null]
+        commissionRate:
+          type: [number, "null"]
+        commissionBase:
+          type: [number, "null"]
+        accruedCommissionAmount:
+          type: [number, "null"]
+        confirmedCommissionAdjustmentAmount:
+          type: number
+        pendingCommissionAdjustmentCount:
+          type: integer
+          format: int64
+    FinanceReportView:
+      type: object
+      properties:
+        fromInclusive:
+          type: string
+          format: date-time
+        toExclusive:
+          type: string
+          format: date-time
+        requestedVillageId:
+          type: [integer, "null"]
+          format: int64
+        allVillages:
+          type: boolean
+        effectiveVillageIds:
+          type: array
+          items:
+            type: integer
+            format: int64
+        effectiveScope:
+          type: string
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalRows:
+          type: integer
+        returnedRows:
+          type: integer
+        summary:
+          $ref: "#/components/schemas/FinanceReportSummary"
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/FinanceReportRow"
+    FinanceReportResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/FinanceReportView"
 
 
 

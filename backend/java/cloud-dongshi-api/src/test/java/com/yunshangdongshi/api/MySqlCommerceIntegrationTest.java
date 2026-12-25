@@ -3,6 +3,8 @@ package com.yunshangdongshi.api;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.finance.application.CommissionAdjustmentService;
+import com.yunshangdongshi.finance.application.FinanceReportExportService;
+import com.yunshangdongshi.finance.application.FinanceReportQueryService;
 import com.yunshangdongshi.finance.application.CommissionRuleService;
 import com.yunshangdongshi.finance.domain.CommissionAccrualRecord;
 import com.yunshangdongshi.finance.domain.CommissionAdjustmentRecord;
@@ -27,6 +29,7 @@ import com.yunshangdongshi.wallet.application.TeacherWalletBatchService;
 import com.yunshangdongshi.wallet.application.TeacherWalletMigrationService;
 import com.yunshangdongshi.wallet.application.TeacherWalletQueryService;
 import com.yunshangdongshi.wallet.application.TeacherWalletService;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -34,7 +37,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -114,6 +119,12 @@ class MySqlCommerceIntegrationTest {
 
     @Autowired
     private CommissionAdjustmentService commissionAdjustmentService;
+
+    @Autowired
+    private FinanceReportQueryService financeReportQueryService;
+
+    @Autowired
+    private FinanceReportExportService financeReportExportService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -282,6 +293,76 @@ class MySqlCommerceIntegrationTest {
                         "MySQL 人工确认退款调整"
                 )
         ).replayed());
+    }
+
+    @Test
+    void financeReportAndAuthorizedExportWorkOnMysql() throws Exception {
+        CommissionRuleRecord rule = commissionRuleService.createRule(
+                adminId,
+                new CommissionRuleService.RuleCreateRequest(
+                        "MYSQL_FINANCE_REPORT_RULE",
+                        "MySQL 财务报表佣金规则",
+                        "VILLAGE",
+                        villageOne
+                )
+        );
+        CommissionRuleVersionRecord version =
+                commissionRuleService.createVersion(
+                        adminId,
+                        rule.ruleCode(),
+                        new CommissionRuleService.VersionCreateRequest(
+                                new BigDecimal("0.125"),
+                                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1),
+                                null,
+                                "MySQL 财务报表比例"
+                        )
+                );
+        commissionRuleService.activateVersion(
+                adminId, rule.ruleCode(), version.versionNo()
+        );
+        createPaidOrder(
+                2,
+                "mysql-finance-report-order",
+                "mysql-finance-report-payment"
+        );
+        Instant fromInclusive = Instant.now().minusSeconds(3600);
+        Instant toExclusive = Instant.now().plusSeconds(3600);
+        var query = new FinanceReportQueryService.FinanceReportQuery(
+                fromInclusive,
+                toExclusive,
+                villageOne,
+                1,
+                100
+        );
+        var report = financeReportQueryService.report(adminId, query);
+        assertEquals(1, report.totalRows());
+        assertEquals(1, report.summary().orderCount());
+        assertAmount("20.00", report.summary().goodsAmount());
+        assertAmount("6.00", report.summary().freightAmount());
+        assertAmount("26.00", report.summary().paidAmount());
+        assertAmount("26.00", report.summary().paidWechatAmount());
+        assertAmount("0.00", report.summary().paidVirtualAmount());
+        assertAmount("20.00", report.summary().commissionBase());
+        assertAmount("2.50", report.summary().accruedCommissionAmount());
+        assertEquals("VILLAGE:" + villageOne, report.effectiveScope());
+
+        var export = financeReportExportService.export(adminId, query);
+        assertEquals(1, export.task().rowCount());
+        assertEquals("VILLAGE", export.task().scopeType());
+        assertTrue(export.content().length > 100);
+        try (XSSFWorkbook workbook = new XSSFWorkbook(
+                new ByteArrayInputStream(export.content())
+        )) {
+            assertEquals("汇总", workbook.getSheetName(0));
+            assertEquals("明细", workbook.getSheetName(1));
+            assertEquals(1, workbook.getSheetAt(1).getLastRowNum());
+        }
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM finance_export_task "
+                        + "WHERE export_no = ? AND row_count = 1 "
+                        + "AND status = 'COMPLETED'",
+                export.exportNo()
+        ));
     }
 
     @Test
@@ -720,6 +801,7 @@ class MySqlCommerceIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM finance_export_task");
         jdbcTemplate.update("DELETE FROM commission_adjustment");
         jdbcTemplate.update("DELETE FROM commission_accrual");
         jdbcTemplate.update("DELETE FROM commission_rule_version");
