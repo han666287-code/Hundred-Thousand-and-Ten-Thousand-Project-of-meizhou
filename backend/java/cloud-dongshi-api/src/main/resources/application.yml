@@ -31,6 +31,13 @@ app:
       enabled: ${PRODUCT_SCHEDULE_ENABLED:true}
       poll-interval-ms: ${PRODUCT_SCHEDULE_POLL_INTERVAL_MS:60000}
       initial-delay-ms: ${PRODUCT_SCHEDULE_INITIAL_DELAY_MS:60000}
+  logistics:
+    provider: ${LOGISTICS_PROVIDER:unavailable}
+    kdniao:
+      endpoint: ${LOGISTICS_KDNIAO_ENDPOINT:}
+      e-business-id: ${LOGISTICS_KDNIAO_EBUSINESS_ID:}
+      api-key: ${LOGISTICS_KDNIAO_API_KEY:}
+      timeout: ${LOGISTICS_KDNIAO_TIMEOUT:PT5S}
   transaction:
     retry:
       max-attempts: ${TRANSACTION_RETRY_MAX_ATTEMPTS:3}

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.19.0
+  version: 0.20.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -1355,6 +1355,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TrackingResultResponse"
+
+  /admin/logistics/config-status:
+    get:
+      operationId: getLogisticsConfigStatus
+      summary: 查看物流适配器与催件间隔配置状态（需 logistics:manage 与数据范围）
+      parameters:
+        - name: villageId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 物流配置状态，不返回任何密钥
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogisticsConfigStatusResponse"
 
   /admin/logistics/exceptions:
     get:
@@ -3853,6 +3872,32 @@ components:
       properties:
         handlingNote:
           type: string
+    LogisticsConfigStatus:
+      type: object
+      properties:
+        provider:
+          type: string
+        adapterConfigured:
+          type: boolean
+        providerEnabled:
+          type: boolean
+        productionActivationBlocked:
+          type: boolean
+        message:
+          type: string
+        gapCode:
+          type: string
+        urgeIntervalConfigured:
+          type: boolean
+        urgeIntervalMinutes:
+          type: [integer, "null"]
+    LogisticsConfigStatusResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/LogisticsConfigStatus"
     TrackingResult:
       type: object
       properties:

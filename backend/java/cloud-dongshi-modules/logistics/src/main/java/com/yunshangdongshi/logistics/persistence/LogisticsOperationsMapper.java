@@ -5,6 +5,7 @@ import com.yunshangdongshi.logistics.domain.LogisticsUrgeRecord;
 import org.apache.ibatis.annotations.*;
 
 import java.util.List;
+import java.time.LocalDateTime;
 
 public interface LogisticsOperationsMapper {
     @Insert("""
@@ -70,6 +71,16 @@ public interface LogisticsOperationsMapper {
             )
             """)
     int insertUrge(LogisticsUrgeRecord record);
+
+    @Select("""
+            SELECT MAX(created_at)
+            FROM logistics_urge
+            WHERE user_id = #{userId} AND order_no = #{orderNo}
+            """)
+    LocalDateTime selectLatestUrgeAt(
+            @Param("userId") long userId,
+            @Param("orderNo") String orderNo
+    );
 
     @Select("""
             SELECT id, urge_no, order_no, package_no, village_id, user_id,

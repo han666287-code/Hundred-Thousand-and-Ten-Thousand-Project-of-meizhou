@@ -35,12 +35,23 @@ interface LogisticsUrge {
   handlingNote: string | null
   createdAt: string
 }
+interface LogisticsConfigStatus {
+  provider: string
+  adapterConfigured: boolean
+  providerEnabled: boolean
+  productionActivationBlocked: boolean
+  message: string
+  gapCode: string
+  urgeIntervalConfigured: boolean
+  urgeIntervalMinutes: number | null
+}
 
 const villageId = ref(1)
 const orderNo = ref('ORD-DEMO-20261224')
 const packages = ref<PackageView[]>([])
 const exceptions = ref<LogisticsException[]>([])
 const urges = ref<LogisticsUrge[]>([])
+const configStatus = ref<LogisticsConfigStatus | null>(null)
 const exceptionStatus = ref('OPEN')
 const urgeStatus = ref('PENDING')
 const loading = ref(false)
@@ -52,6 +63,18 @@ const exceptionForm = reactive({
   exceptionType: 'DAMAGED',
   description: '',
 })
+
+async function loadConfigStatus() {
+  try {
+    const response = await httpClient.get<{ data: LogisticsConfigStatus }>(
+      '/admin/logistics/config-status',
+      { params: { villageId: villageId.value } },
+    )
+    configStatus.value = response.data.data
+  } catch {
+    configStatus.value = null
+  }
+}
 
 async function loadPackages() {
   if (!orderNo.value.trim()) {
@@ -182,7 +205,7 @@ async function handleUrge(row: LogisticsUrge) {
 }
 
 onMounted(async () => {
-  await Promise.all([loadPackages(), loadExceptions(), loadUrges()])
+  await Promise.all([loadConfigStatus(), loadPackages(), loadExceptions(), loadUrges()])
 })
 </script>
 
@@ -190,9 +213,40 @@ onMounted(async () => {
   <el-card v-loading="loading">
     <template #header>物流与发货管理</template>
 
+    <el-alert
+      v-if="configStatus"
+      :title="configStatus.message"
+      type="warning"
+      :closable="false"
+    />
+    <el-descriptions v-if="configStatus" class="config-detail" :column="2" border>
+      <el-descriptions-item label="物流供应商">{{ configStatus.provider }}</el-descriptions-item>
+      <el-descriptions-item label="适配器配置">
+        {{ configStatus.adapterConfigured ? '已配置' : '未配置' }}
+      </el-descriptions-item>
+      <el-descriptions-item label="供应商启用">
+        {{ configStatus.providerEnabled ? '是' : '否' }}
+      </el-descriptions-item>
+      <el-descriptions-item label="生产阻断项">
+        {{ configStatus.gapCode }}
+      </el-descriptions-item>
+      <el-descriptions-item label="催件间隔">
+        {{
+          configStatus.urgeIntervalConfigured
+            ? `${configStatus.urgeIntervalMinutes} 分钟`
+            : '未配置'
+        }}
+      </el-descriptions-item>
+      <el-descriptions-item label="操作">
+        <el-button link type="primary" @click="loadConfigStatus">刷新状态</el-button>
+      </el-descriptions-item>
+    </el-descriptions>
+
     <h3 class="section-title">订单包裹</h3>
     <el-form inline @submit.prevent="loadPackages">
-      <el-form-item label="村庄 ID"><el-input-number v-model="villageId" :min="1" /></el-form-item>
+      <el-form-item label="村庄 ID">
+        <el-input-number v-model="villageId" :min="1" @change="loadConfigStatus" />
+      </el-form-item>
       <el-form-item label="订单号"><el-input v-model="orderNo" style="width: 240px" /></el-form-item>
       <el-button type="primary" @click="loadPackages">查询包裹</el-button>
     </el-form>
@@ -295,5 +349,9 @@ onMounted(async () => {
 .section-title {
   margin: 24px 0 12px;
   font-size: 16px;
+}
+
+.config-detail {
+  margin-top: 12px;
 }
 </style>

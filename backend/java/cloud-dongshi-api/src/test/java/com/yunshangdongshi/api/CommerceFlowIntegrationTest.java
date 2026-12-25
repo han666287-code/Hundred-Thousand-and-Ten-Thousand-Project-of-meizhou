@@ -8,6 +8,8 @@ import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.identity.application.IdentityProfileService;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.logistics.application.LogisticsService;
+import com.yunshangdongshi.logistics.application.LogisticsConfigurationService;
+import com.yunshangdongshi.logistics.persistence.PackageMapper;
 import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderContact;
 import com.yunshangdongshi.order.application.OrderAddressService;
@@ -150,6 +152,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private LogisticsService logisticsService;
+
+    @Autowired
+    private LogisticsConfigurationService logisticsConfigurationService;
+
+    @Autowired
+    private PackageMapper packageMapper;
 
     @Autowired
     private ReviewService reviewService;
@@ -1355,9 +1363,35 @@ class CommerceFlowIntegrationTest {
                 ));
         assertEquals(ErrorCode.CONFLICT, resolveAgain.errorCode());
 
+        jdbcTemplate.update("""
+                INSERT INTO sys_config(
+                    scope_type, scope_id, config_key, config_type,
+                    config_value, version, status, updated_by
+                ) VALUES (
+                    'PLATFORM', 0, 'logistics.urge_interval_minutes', 'NUMBER',
+                    '10', 1, 'ACTIVE', ?
+                )
+                """, adminId);
+        var logisticsStatus = logisticsConfigurationService.status(adminId, villageOne);
+        assertEquals("unavailable", logisticsStatus.provider());
+        assertFalse(logisticsStatus.providerEnabled());
+        assertTrue(logisticsStatus.productionActivationBlocked());
+        assertEquals("GAP-015", logisticsStatus.gapCode());
+        assertTrue(logisticsStatus.urgeIntervalConfigured());
+        assertEquals(10, logisticsStatus.urgeIntervalMinutes());
+        BusinessException statusDenied = assertThrows(BusinessException.class,
+                () -> logisticsConfigurationService.status(buyerId, villageOne));
+        assertEquals(ErrorCode.FORBIDDEN, statusDenied.errorCode());
+
         var urge = logisticsService.createUrge(buyerId, order.getOrderNo(), pkgOne);
         assertEquals("PENDING", urge.getStatus());
         assertEquals("CREATED", urge.getLogisticsStatus());
+        BusinessException tooSoon = assertThrows(BusinessException.class,
+                () -> logisticsService.createUrge(
+                        buyerId, order.getOrderNo(), pkgTwo
+                ));
+        assertEquals(ErrorCode.CONFLICT, tooSoon.errorCode());
+        assertTrue(tooSoon.getMessage().contains("催件过于频繁"));
         BusinessException foreignUrge = assertThrows(BusinessException.class,
                 () -> logisticsService.createUrge(otherUserId, order.getOrderNo(), pkgOne));
         assertEquals(ErrorCode.NOT_FOUND, foreignUrge.errorCode());
@@ -1401,9 +1435,23 @@ class CommerceFlowIntegrationTest {
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
         assertEquals("物流查询服务尚未配置", error.getMessage());
         assertEquals(0, count("SELECT COUNT(*) FROM logistics_tracking WHERE package_no = ?", packageNo));
+        packageMapper.tracking(packageNo, "IN_TRANSIT", "包裹运输中", "a".repeat(64));
+        packageMapper.tracking(packageNo, "IN_TRANSIT", "包裹运输中", "a".repeat(64));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM logistics_tracking WHERE package_no = ?", packageNo
+        ));
         assertEquals("CREATED", scalarString(
                 "SELECT status FROM shipment_package WHERE package_no = ?", packageNo
         ));
+
+        var firstUrge = logisticsService.createUrge(
+                buyerId, order.getOrderNo(), packageNo
+        );
+        var secondUrge = logisticsService.createUrge(
+                buyerId, order.getOrderNo(), packageNo
+        );
+        assertEquals("PENDING", firstUrge.getStatus());
+        assertEquals("PENDING", secondUrge.getStatus());
     }
     @Test
     void pendingOrderCancelReleasesStockAndPaidOrderIsNotCancelled() {

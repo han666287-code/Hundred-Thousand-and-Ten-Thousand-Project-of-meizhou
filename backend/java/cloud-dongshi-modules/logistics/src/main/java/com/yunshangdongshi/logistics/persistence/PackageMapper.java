@@ -17,10 +17,18 @@ public interface PackageMapper {
     int updateStatus(@Param("packageNo") String packageNo, @Param("status") String status);
 
     @Insert("""
-            INSERT INTO logistics_tracking(package_no, tracking_status, tracking_summary, queried_at)
-            VALUES (#{packageNo}, #{status}, #{summary}, CURRENT_TIMESTAMP)
+            INSERT IGNORE INTO logistics_tracking(
+                package_no, tracking_status, tracking_summary, queried_at, result_digest
+            ) VALUES (
+                #{packageNo}, #{status}, #{summary}, CURRENT_TIMESTAMP, #{digest}
+            )
             """)
-    int tracking(@Param("packageNo") String packageNo, @Param("status") String status, @Param("summary") String summary);
+    int tracking(
+            @Param("packageNo") String packageNo,
+            @Param("status") String status,
+            @Param("summary") String summary,
+            @Param("digest") String digest
+    );
 
     @Select("""
             SELECT package_no, order_no, carrier_code, tracking_no, status
