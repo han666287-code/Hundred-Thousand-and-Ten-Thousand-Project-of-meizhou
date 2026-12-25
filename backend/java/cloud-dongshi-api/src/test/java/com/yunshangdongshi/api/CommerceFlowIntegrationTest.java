@@ -63,6 +63,9 @@ import com.yunshangdongshi.wallet.application.TeacherWalletMigrationService;
 import com.yunshangdongshi.wallet.application.TeacherWalletQueryService;
 import com.yunshangdongshi.wallet.application.TeacherWalletReportService;
 import com.yunshangdongshi.wallet.application.TeacherWalletService;
+import com.yunshangdongshi.village.application.VillageManagerAssignmentService;
+import com.yunshangdongshi.village.application.VillageOperationsDashboardService;
+import com.yunshangdongshi.village.domain.VillageManagerAssignmentRecord;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -238,6 +241,12 @@ class CommerceFlowIntegrationTest {
     private PaymentReconciliationQueueService reconciliationQueueService;
 
     @Autowired
+    private VillageManagerAssignmentService villageManagerAssignmentService;
+
+    @Autowired
+    private VillageOperationsDashboardService villageOperationsDashboardService;
+
+    @Autowired
     private SandboxPaymentGateway sandboxPaymentGateway;
 
     @Autowired
@@ -262,6 +271,8 @@ class CommerceFlowIntegrationTest {
         otherUserId = insertUser("USR-COMMERCE-OTHER");
         villageOne = insertVillage("V-COMMERCE-ONE", "东石村");
         villageTwo = insertVillage("V-COMMERCE-TWO", "西石村");
+        assignManagerForTest(adminId, villageOne, "TEST_PLATFORM_ROLE");
+        assignManagerForTest(adminId, villageTwo, "TEST_PLATFORM_ROLE");
         categoryId = jdbcTemplate.queryForObject(
                 "SELECT id FROM product_category WHERE category_code = 'AGRI'", Long.class
         );
@@ -3495,8 +3506,13 @@ class CommerceFlowIntegrationTest {
                 FROM org_role role
                 JOIN org_permission permission
                   ON permission.permission_code = 'finance:report:export'
-                WHERE role.role_code = 'TEST_VILLAGE_ROLE'
-                """);
+                WHERE role.role_code LIKE 'TEST_VILLAGE_ROLE_%'
+                  AND EXISTS (
+                      SELECT 1 FROM org_user_role user_role
+                      WHERE user_role.role_id = role.id
+                        AND user_role.user_id = ?
+                  )
+                """, villageReader);
         var villageExport = financeReportExportService.export(
                 villageReader,
                 new FinanceReportQueryService.FinanceReportQuery(
@@ -3858,6 +3874,279 @@ class CommerceFlowIntegrationTest {
         assertEquals(ErrorCode.BAD_REQUEST, futureMonth.errorCode());
     }
 
+    @Test
+    void villageManagerReplacementAndPlatformSupervisionAreSeparated() {
+        long supervisor = insertUser("USR-VILLAGE-SUPERVISOR");
+        grantPlatformPermissions(
+                supervisor,
+                "VILLAGE_SUPERVISOR_ROLE",
+                "village:supervision:read",
+                "village:manager:manage",
+                "village:operations:read",
+                "order:manage",
+                "order:read",
+                "aftersale:manage",
+                "logistics:manage"
+        );
+
+        OrderRecord shippedOrder = createPaidOrder(
+                1,
+                "village-ops-shipped-order",
+                "village-ops-shipped-payment"
+        );
+        OrderRecord pendingOrder = createPaidOrder(
+                1,
+                "village-ops-pending-order",
+                "village-ops-pending-payment"
+        );
+        Long pendingItemId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sales_order_item WHERE order_id = ?",
+                Long.class,
+                pendingOrder.getId()
+        );
+        String aftersaleEvidence = insertFileMetadata(
+                buyerId,
+                villageOne,
+                "VILLAGE-OPS-EVIDENCE",
+                "image/png"
+        );
+        AftersaleRecord pendingAftersale = aftersaleService.create(
+                buyerId,
+                pendingOrder.getOrderNo(),
+                pendingItemId,
+                "REISSUE",
+                "少发一件",
+                List.of(aftersaleEvidence)
+        );
+        jdbcTemplate.update(
+                "UPDATE inventory_stock SET warning_threshold = 25 "
+                        + "WHERE product_id = ?",
+                productA
+        );
+
+        BusinessException supervisorShipDenied = assertThrows(
+                BusinessException.class,
+                () -> logisticsService.createPackage(
+                        supervisor,
+                        shippedOrder.getOrderNo(),
+                        "SF",
+                        "SF-SUPERVISOR-DENIED"
+                )
+        );
+        assertEquals(
+                ErrorCode.FORBIDDEN, supervisorShipDenied.errorCode()
+        );
+        BusinessException supervisorAftersaleDenied = assertThrows(
+                BusinessException.class,
+                () -> aftersaleService.processReissue(
+                        supervisor,
+                        pendingAftersale.getAftersaleNo(),
+                        1,
+                        "平台越权补发"
+                )
+        );
+        assertEquals(
+                ErrorCode.FORBIDDEN, supervisorAftersaleDenied.errorCode()
+        );
+        assertEquals(1, aftersaleService.listForAdmin(
+                supervisor, villageOne, "PENDING", 50
+        ).size());
+
+        long managerOne = insertUser("USR-VILLAGE-MANAGER-ONE");
+        VillageManagerAssignmentRecord first =
+                villageManagerAssignmentService.assign(
+                        adminId,
+                        villageOne,
+                        new VillageManagerAssignmentService.AssignRequest(
+                                managerOne,
+                                null,
+                                null,
+                                "任命第一位村级负责人"
+                        )
+                );
+        assertEquals("ACTIVE", first.status());
+        assertEquals("VILLAGE_MANAGER", first.roleCode());
+        BusinessException overlap = assertThrows(
+                BusinessException.class,
+                () -> villageManagerAssignmentService.assign(
+                        adminId,
+                        villageOne,
+                        new VillageManagerAssignmentService.AssignRequest(
+                                managerOne,
+                                null,
+                                null,
+                                "重复授权"
+                        )
+                )
+        );
+        assertEquals(ErrorCode.CONFLICT, overlap.errorCode());
+
+        VillageManagerAssignmentRecord scheduledSecond =
+                villageManagerAssignmentService.assign(
+                        adminId,
+                        villageTwo,
+                        new VillageManagerAssignmentService.AssignRequest(
+                                managerOne,
+                                LocalDateTime.now(ZoneOffset.UTC).plusDays(1),
+                                null,
+                                "预约未来负责第二村"
+                        )
+                );
+        assertEquals("ACTIVE", scheduledSecond.status());
+        assertEquals(ErrorCode.FORBIDDEN, assertThrows(
+                BusinessException.class,
+                () -> villageOperationsDashboardService.dashboard(
+                        managerOne,
+                        villageTwo,
+                        Instant.now().minusSeconds(3600),
+                        Instant.now().plusSeconds(3600)
+                )
+        ).errorCode());
+
+        Instant fromInclusive = Instant.now().minusSeconds(172800);
+        Instant toExclusive = Instant.now().plusSeconds(172800);
+        var supervisedDashboard =
+                villageOperationsDashboardService.dashboard(
+                        supervisor,
+                        villageOne,
+                        fromInclusive,
+                        toExclusive
+                );
+        assertEquals("SUPERVISION", supervisedDashboard.accessMode());
+        assertEquals(2L, supervisedDashboard.metrics().getOrderCount());
+        assertEquals(2L, supervisedDashboard.metrics().getPaidOrderCount());
+        assertEquals(
+                2L,
+                supervisedDashboard.metrics().getPendingShipmentCount()
+        );
+        assertEquals(
+                1L,
+                supervisedDashboard.metrics().getPendingAftersaleCount()
+        );
+        assertEquals(
+                1L,
+                supervisedDashboard.metrics().getInventoryWarningCount()
+        );
+        assertEquals(
+                2L,
+                supervisedDashboard.metrics().getActiveManagerCount()
+        );
+        var managerDashboard =
+                villageOperationsDashboardService.dashboard(
+                        managerOne,
+                        villageOne,
+                        fromInclusive,
+                        toExclusive
+                );
+        assertEquals("OPERATIONS", managerDashboard.accessMode());
+        String firstPackage = logisticsService.createPackage(
+                managerOne,
+                shippedOrder.getOrderNo(),
+                "SF",
+                "SF-VILLAGE-MANAGER-ONE"
+        );
+        assertNotNull(firstPackage);
+        assertEquals("SHIPPED", orderService.get(
+                shippedOrder.getOrderNo()
+        ).getDeliveryStatus());
+
+        long managerTwo = insertUser("USR-VILLAGE-MANAGER-TWO");
+        VillageManagerAssignmentRecord second =
+                villageManagerAssignmentService.replace(
+                        adminId,
+                        first.assignmentNo(),
+                        new VillageManagerAssignmentService.AssignRequest(
+                                managerTwo,
+                                null,
+                                null,
+                                "更换村级负责人"
+                        )
+                );
+        assertEquals("ACTIVE", second.status());
+        assertEquals(
+                "REPLACED",
+                villageManagerAssignmentService.list(
+                        supervisor, villageOne
+                ).stream()
+                        .filter(item -> item.assignmentNo().equals(
+                                first.assignmentNo()
+                        ))
+                        .findFirst()
+                        .orElseThrow()
+                        .status()
+        );
+        BusinessException oldManagerDenied = assertThrows(
+                BusinessException.class,
+                () -> villageOperationsDashboardService.dashboard(
+                        managerOne,
+                        villageOne,
+                        fromInclusive,
+                        toExclusive
+                )
+        );
+        assertEquals(ErrorCode.FORBIDDEN, oldManagerDenied.errorCode());
+        assertEquals(
+                "OPERATIONS",
+                villageOperationsDashboardService.dashboard(
+                        managerTwo,
+                        villageOne,
+                        fromInclusive,
+                        toExclusive
+                ).accessMode()
+        );
+        assertEquals(1, logisticsService.listPackagesForAdmin(
+                managerTwo, shippedOrder.getOrderNo()
+        ).size());
+        assertEquals(villageOne, scalarLong(
+                "SELECT village_id FROM sales_order WHERE order_no = ?",
+                shippedOrder.getOrderNo()
+        ));
+        String secondPackage = logisticsService.createPackage(
+                managerTwo,
+                pendingOrder.getOrderNo(),
+                "YTO",
+                "YT-VILLAGE-MANAGER-TWO"
+        );
+        assertNotNull(secondPackage);
+        assertEquals("OPERATIONS", villageOperationsDashboardService.dashboard(
+                managerTwo, villageOne, fromInclusive, toExclusive
+        ).accessMode());
+
+        var revoked = villageManagerAssignmentService.revoke(
+                adminId,
+                second.assignmentNo(),
+                "结束负责人授权"
+        );
+        assertFalse(revoked.replayed());
+        assertEquals("REVOKED", revoked.assignment().status());
+        BusinessException revokedManagerDenied = assertThrows(
+                BusinessException.class,
+                () -> villageOperationsDashboardService.dashboard(
+                        managerTwo,
+                        villageOne,
+                        fromInclusive,
+                        toExclusive
+                )
+        );
+        assertEquals(ErrorCode.FORBIDDEN, revokedManagerDenied.errorCode());
+        assertEquals(
+                "SUPERVISION",
+                villageOperationsDashboardService.dashboard(
+                        supervisor,
+                        villageOne,
+                        fromInclusive,
+                        toExclusive
+                ).accessMode()
+        );
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event "
+                        + "WHERE action_code = 'REPLACE_VILLAGE_MANAGER' "
+                        + "AND object_id = ? AND reason LIKE ?",
+                second.assignmentNo(),
+                "%;previousAssignment=" + first.assignmentNo()
+        ));
+    }
+
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
@@ -3957,6 +4246,7 @@ class CommerceFlowIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM village_manager_assignment");
         jdbcTemplate.update("DELETE FROM payment_reconciliation");
         jdbcTemplate.update("DELETE FROM payment_reconciliation_batch");
         jdbcTemplate.update("DELETE FROM finance_export_task");
@@ -4013,8 +4303,15 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM sys_config");
         jdbcTemplate.update("DELETE FROM org_data_scope");
         jdbcTemplate.update("DELETE FROM org_user_role");
-        jdbcTemplate.update("DELETE FROM org_role_permission");
-        jdbcTemplate.update("DELETE FROM org_role");
+        jdbcTemplate.update("""
+                DELETE FROM org_role_permission
+                WHERE role_id IN (
+                    SELECT id FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'
+                )
+                """);
+        jdbcTemplate.update(
+                "DELETE FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'"
+        );
         jdbcTemplate.update("DELETE FROM identity_teacher_profile");
         jdbcTemplate.update("DELETE FROM identity_user_address");
         jdbcTemplate.update("DELETE FROM identity_user");
@@ -4133,12 +4430,14 @@ class CommerceFlowIntegrationTest {
     }
 
     private void grantVillage(long userId, long villageId, String... permissionCodes) {
+        String roleCode = "TEST_VILLAGE_ROLE_" + userId + "_" + villageId;
         jdbcTemplate.update("""
                 INSERT INTO org_role(role_code, role_name, status)
-                VALUES ('TEST_VILLAGE_ROLE', '测试村级角色', 'ACTIVE')
-                """);
+                VALUES (?, '测试村级角色', 'ACTIVE')
+                """, roleCode);
         Long roleId = jdbcTemplate.queryForObject(
-                "SELECT id FROM org_role WHERE role_code = 'TEST_VILLAGE_ROLE'", Long.class
+                "SELECT id FROM org_role WHERE role_code = ?",
+                Long.class, roleCode
         );
         for (String permissionCode : permissionCodes) {
             jdbcTemplate.update("""
@@ -4156,6 +4455,32 @@ class CommerceFlowIntegrationTest {
                     permission_code, effect, effective_from
                 ) VALUES ('USER', ?, 'VILLAGE', ?, NULL, 'ALLOW', ?)
                 """, userId, villageId, effectiveFrom());
+        assignManagerForTest(userId, villageId, roleCode);
+    }
+
+    private void assignManagerForTest(
+            long userId,
+            long villageId,
+            String roleCode
+    ) {
+        Long roleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM org_role WHERE role_code = ?",
+                Long.class,
+                roleCode
+        );
+        jdbcTemplate.update("""
+                INSERT INTO village_manager_assignment(
+                    village_id, village_manager_assignment_no, user_id,
+                    role_id, effective_from, status, changed_by, change_reason
+                ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, '测试负责人授权')
+                """,
+                villageId,
+                "VMA-TEST-" + userId + "-" + villageId + "-" + roleCode,
+                userId,
+                roleId,
+                effectiveFrom(),
+                userId
+        );
     }
 
     private int scalarInt(String sql, Object... args) {
@@ -4169,6 +4494,11 @@ class CommerceFlowIntegrationTest {
 
     private BigDecimal scalarDecimal(String sql, Object... args) {
         return jdbcTemplate.queryForObject(sql, BigDecimal.class, args);
+    }
+
+    private long scalarLong(String sql, Object... args) {
+        Long value = jdbcTemplate.queryForObject(sql, Long.class, args);
+        return value == null ? 0L : value;
     }
 
     private long count(String sql, Object... args) {

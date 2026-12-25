@@ -10,6 +10,7 @@ import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.payment.application.PaymentService;
+import com.yunshangdongshi.village.application.VillageOperationalAccessService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +29,7 @@ public class AftersaleService {
     private final InventoryService inventoryService;
     private final AftersaleEvidenceService evidenceService;
     private final AftersaleActionService actionService;
+    private final VillageOperationalAccessService operationalAccess;
 
     public AftersaleService(
             AftersaleMapper mapper,
@@ -36,7 +38,8 @@ public class AftersaleService {
             PermissionService permissionService,
             InventoryService inventoryService,
             AftersaleEvidenceService evidenceService,
-            AftersaleActionService actionService
+            AftersaleActionService actionService,
+            VillageOperationalAccessService operationalAccess
     ) {
         this.mapper = mapper;
         this.orderService = orderService;
@@ -45,6 +48,7 @@ public class AftersaleService {
         this.inventoryService = inventoryService;
         this.evidenceService = evidenceService;
         this.actionService = actionService;
+        this.operationalAccess = operationalAccess;
     }
 
     @Transactional
@@ -310,7 +314,9 @@ public class AftersaleService {
         if (record == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        permissionService.requireAccess(operatorUserId, "aftersale:manage", null, record.getVillageId(), null);
+        operationalAccess.requireOperate(
+                operatorUserId, "aftersale:manage", record.getVillageId()
+        );
         return record;
     }
 

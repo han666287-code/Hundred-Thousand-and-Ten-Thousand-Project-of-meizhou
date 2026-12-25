@@ -80,8 +80,8 @@ public interface PaymentMerchantMapper {
               AND scope_type = 'VILLAGE'
               AND scope_id = #{villageId}
               AND status = 'ACTIVE'
-              AND effective_from <= CURRENT_TIMESTAMP
-              AND (effective_to IS NULL OR effective_to > CURRENT_TIMESTAMP)
+              AND effective_from <= CURRENT_TIMESTAMP(3)
+              AND (effective_to IS NULL OR effective_to > CURRENT_TIMESTAMP(3))
             ORDER BY version DESC
             LIMIT 1
             """)

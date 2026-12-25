@@ -9,6 +9,7 @@ import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.order.persistence.OrderAddressChangeMapper;
 import com.yunshangdongshi.order.persistence.OrderMapper;
 import com.yunshangdongshi.organization.application.PermissionService;
+import com.yunshangdongshi.village.application.VillageOperationalAccessService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +24,7 @@ public class OrderAddressService {
     private final OrderContactResolver contactResolver;
     private final FreightPolicy freightPolicy;
     private final PermissionService permissionService;
+    private final VillageOperationalAccessService operationalAccess;
 
     public OrderAddressService(
             OrderAddressChangeMapper changeMapper,
@@ -30,7 +32,8 @@ public class OrderAddressService {
             OrderService orderService,
             OrderContactResolver contactResolver,
             FreightPolicy freightPolicy,
-            PermissionService permissionService
+            PermissionService permissionService,
+            VillageOperationalAccessService operationalAccess
     ) {
         this.changeMapper = changeMapper;
         this.orderMapper = orderMapper;
@@ -38,6 +41,7 @@ public class OrderAddressService {
         this.contactResolver = contactResolver;
         this.freightPolicy = freightPolicy;
         this.permissionService = permissionService;
+        this.operationalAccess = operationalAccess;
     }
 
     @Transactional
@@ -49,8 +53,8 @@ public class OrderAddressService {
             String reason
     ) {
         OrderRecord order = orderService.getForUpdate(orderNo);
-        permissionService.requireAccess(
-                operatorUserId, "order:manage", null, order.getVillageId(), null
+        operationalAccess.requireOperate(
+                operatorUserId, "order:manage", order.getVillageId()
         );
         if (!"PAID".equals(order.getOrderStatus())
                 || !"PAID".equals(order.getPaymentStatus())

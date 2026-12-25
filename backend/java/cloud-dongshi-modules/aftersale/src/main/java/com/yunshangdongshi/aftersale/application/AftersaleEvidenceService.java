@@ -9,6 +9,7 @@ import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.system.application.FileService;
 import com.yunshangdongshi.system.domain.FileMetadataRecord;
+import com.yunshangdongshi.village.application.VillageOperationalAccessService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,19 +28,22 @@ public class AftersaleEvidenceService {
     private final FileService fileService;
     private final PermissionService permissionService;
     private final AftersaleActionService actionService;
+    private final VillageOperationalAccessService operationalAccess;
 
     public AftersaleEvidenceService(
             AftersaleMapper caseMapper,
             AftersaleEvidenceMapper evidenceMapper,
             FileService fileService,
             PermissionService permissionService,
-            AftersaleActionService actionService
+            AftersaleActionService actionService,
+            VillageOperationalAccessService operationalAccess
     ) {
         this.caseMapper = caseMapper;
         this.evidenceMapper = evidenceMapper;
         this.fileService = fileService;
         this.permissionService = permissionService;
         this.actionService = actionService;
+        this.operationalAccess = operationalAccess;
     }
 
     public void attachInitialEvidence(
@@ -82,7 +86,9 @@ public class AftersaleEvidenceService {
 
     @Transactional
     public void requestSupplement(long operatorUserId, String aftersaleNo, String reason) {
-        AftersaleRecord record = requireManagedRecord(operatorUserId, aftersaleNo);
+        AftersaleRecord record = requireOperationalRecord(
+                operatorUserId, aftersaleNo
+        );
         if (!"PENDING".equals(record.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "当前售后单不能要求补充材料");
         }
@@ -98,7 +104,9 @@ public class AftersaleEvidenceService {
 
     @Transactional
     public void waiveEvidence(long operatorUserId, String aftersaleNo, String reason) {
-        AftersaleRecord record = requireManagedRecord(operatorUserId, aftersaleNo);
+        AftersaleRecord record = requireOperationalRecord(
+                operatorUserId, aftersaleNo
+        );
         if (!"PENDING".equals(record.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "当前售后单不能豁免凭证");
         }
@@ -125,7 +133,9 @@ public class AftersaleEvidenceService {
             String decision,
             String reason
     ) {
-        AftersaleRecord record = requireManagedRecord(operatorUserId, aftersaleNo);
+        AftersaleRecord record = requireOperationalRecord(
+                operatorUserId, aftersaleNo
+        );
         if (!"SUSPECTED".equals(record.getDuplicateRiskStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "售后单当前没有待核查的重复风险");
         }
@@ -206,7 +216,7 @@ public class AftersaleEvidenceService {
     }
 
     public List<AftersaleEvidenceRecord> listForAdmin(long operatorUserId, String aftersaleNo) {
-        requireManagedRecord(operatorUserId, aftersaleNo);
+        requireReadableRecord(operatorUserId, aftersaleNo);
         return evidenceMapper.list(aftersaleNo);
     }
 
@@ -296,7 +306,24 @@ public class AftersaleEvidenceService {
         return record;
     }
 
-    private AftersaleRecord requireManagedRecord(long operatorUserId, String aftersaleNo) {
+    private AftersaleRecord requireOperationalRecord(
+            long operatorUserId,
+            String aftersaleNo
+    ) {
+        AftersaleRecord record = caseMapper.select(aftersaleNo);
+        if (record == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        operationalAccess.requireOperate(
+                operatorUserId, "aftersale:manage", record.getVillageId()
+        );
+        return record;
+    }
+
+    private AftersaleRecord requireReadableRecord(
+            long operatorUserId,
+            String aftersaleNo
+    ) {
         AftersaleRecord record = caseMapper.select(aftersaleNo);
         if (record == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);

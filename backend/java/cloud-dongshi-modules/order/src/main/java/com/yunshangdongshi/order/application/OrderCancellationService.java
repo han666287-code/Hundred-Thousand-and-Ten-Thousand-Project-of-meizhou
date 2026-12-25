@@ -6,6 +6,7 @@ import com.yunshangdongshi.order.domain.OrderCancellationRequestRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.order.persistence.OrderCancellationMapper;
 import com.yunshangdongshi.organization.application.PermissionService;
+import com.yunshangdongshi.village.application.VillageOperationalAccessService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,17 +20,20 @@ public class OrderCancellationService {
     private final OrderService orderService;
     private final PermissionService permissionService;
     private final OrderRefundPort refundPort;
+    private final VillageOperationalAccessService operationalAccess;
 
     public OrderCancellationService(
             OrderCancellationMapper mapper,
             OrderService orderService,
             PermissionService permissionService,
-            OrderRefundPort refundPort
+            OrderRefundPort refundPort,
+            VillageOperationalAccessService operationalAccess
     ) {
         this.mapper = mapper;
         this.orderService = orderService;
         this.permissionService = permissionService;
         this.refundPort = refundPort;
+        this.operationalAccess = operationalAccess;
     }
 
     @Transactional
@@ -115,8 +119,8 @@ public class OrderCancellationService {
         if (request == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        permissionService.requireAccess(
-                operatorUserId, "order:manage", null, request.villageId(), null
+        operationalAccess.requireOperate(
+                operatorUserId, "order:manage", request.villageId()
         );
         if (!"PENDING".equals(request.status())) {
             throw new BusinessException(ErrorCode.CONFLICT, "取消申请已处理");

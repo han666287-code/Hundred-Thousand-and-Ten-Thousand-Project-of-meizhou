@@ -23,6 +23,18 @@ public class PermissionService {
         return queryMapper.selectPermissionCodes(userId);
     }
 
+    public List<Long> activeRoleIds(long userId) {
+        return queryMapper.selectActiveRoleIds(userId);
+    }
+
+    public Long roleIdByCode(String roleCode) {
+        return queryMapper.selectRoleIdByCode(roleCode);
+    }
+
+    public boolean hasActiveRole(long userId, long roleId) {
+        return queryMapper.countActiveUserRole(userId, roleId) > 0;
+    }
+
     public boolean canAccess(
             long userId,
             String permissionCode,

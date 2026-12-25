@@ -64,7 +64,9 @@ class AdminAuthIntegrationTest {
         jdbcTemplate.update("DELETE FROM org_user_role");
         jdbcTemplate.update("DELETE FROM identity_password_credential");
         jdbcTemplate.update("DELETE FROM identity_user");
-        jdbcTemplate.update("DELETE FROM org_role");
+        jdbcTemplate.update(
+                "DELETE FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'"
+        );
         Long userId = insertUser();
         insertCredential(userId);
         Long roleId = insertRole();

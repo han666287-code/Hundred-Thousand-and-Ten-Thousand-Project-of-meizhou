@@ -57,8 +57,15 @@ class InventoryIntegrationTest {
         jdbcTemplate.update("DELETE FROM inventory_stock");
         jdbcTemplate.update("DELETE FROM org_data_scope");
         jdbcTemplate.update("DELETE FROM org_user_role");
-        jdbcTemplate.update("DELETE FROM org_role_permission");
-        jdbcTemplate.update("DELETE FROM org_role");
+        jdbcTemplate.update("""
+                DELETE FROM org_role_permission
+                WHERE role_id IN (
+                    SELECT id FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'
+                )
+                """);
+        jdbcTemplate.update(
+                "DELETE FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'"
+        );
         jdbcTemplate.update("DELETE FROM identity_user");
         operatorId = insertUser("USR-INV-OP");
         grantPlatform(operatorId);

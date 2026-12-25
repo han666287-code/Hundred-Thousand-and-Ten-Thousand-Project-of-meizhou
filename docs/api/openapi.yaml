@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.26.0
+  version: 0.27.0
   description: >-
     P1 至 P4 已实现业务接口契约。接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -2679,6 +2679,131 @@ paths:
               schema:
                 type: string
                 format: binary
+
+  /admin/villages/{villageId}/operations-dashboard:
+    get:
+      operationId: getVillageOperationsDashboard
+      summary: 查看村庄经营看板（负责人需 village:operations:read 与有效负责人授权；平台监督只读需 village:supervision:read）
+      parameters:
+        - name: villageId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: fromInclusive
+          in: query
+          required: true
+          description: 统计范围起点，UTC，包含该时刻
+          schema:
+            type: string
+            format: date-time
+        - name: toExclusive
+          in: query
+          required: true
+          description: 统计范围终点，UTC，不包含该时刻
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: 只读跨模块经营投影；accessMode 区分本村负责人操作和平台监督
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VillageOperationsDashboardResponse"
+
+  /admin/villages/{villageId}/managers:
+    get:
+      operationId: listVillageManagers
+      summary: 查询村庄负责人授权历史（负责人管理、平台监督或当前本村运营权限）
+      parameters:
+        - name: villageId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 村庄负责人授权历史；更换负责人不迁移历史业务数据
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VillageManagerAssignmentListResponse"
+    post:
+      operationId: assignVillageManager
+      summary: 任命村庄负责人（需 village:manager:manage 与村庄数据范围）
+      parameters:
+        - name: villageId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VillageManagerAssignRequest"
+      responses:
+        "200":
+          description: 新负责人授权；同步维护用户角色、村庄数据范围和审计
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VillageManagerAssignmentResponse"
+
+  /admin/village-managers/{assignmentNo}/replace:
+    post:
+      operationId: replaceVillageManager
+      summary: 替换村庄负责人（需 village:manager:manage；不迁移商品、订单、库存和售后）
+      parameters:
+        - name: assignmentNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VillageManagerAssignRequest"
+      responses:
+        "200":
+          description: 新负责人授权；原授权标记 REPLACED，审计保留原授权号
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VillageManagerAssignmentResponse"
+
+  /admin/village-managers/{assignmentNo}/revoke:
+    post:
+      operationId: revokeVillageManager
+      summary: 撤销村庄负责人授权（需 village:manager:manage）
+      parameters:
+        - name: assignmentNo
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VillageManagerRevokeRequest"
+      responses:
+        "200":
+          description: 撤销结果；重复撤销返回原授权和 replayed=true
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VillageManagerRevokeResponse"
 
 components:
   parameters:
@@ -5906,6 +6031,180 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/CommissionMonthlyReconciliationView"
+    VillageManagerAssignRequest:
+      type: object
+      required: [userId, reason]
+      properties:
+        userId:
+          type: integer
+          format: int64
+          minimum: 1
+        effectiveFrom:
+          type: [string, "null"]
+          format: date-time
+        effectiveTo:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    VillageManagerRevokeRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    VillageManagerAssignment:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        villageId:
+          type: integer
+          format: int64
+        assignmentNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        roleId:
+          type: integer
+          format: int64
+        roleCode:
+          type: string
+          example: VILLAGE_MANAGER
+        effectiveFrom:
+          type: string
+          format: date-time
+        effectiveTo:
+          type: [string, "null"]
+          format: date-time
+        status:
+          type: string
+          enum: [ACTIVE, REPLACED, REVOKED]
+        changedBy:
+          type: integer
+          format: int64
+        changeReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    VillageManagerAssignmentResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/VillageManagerAssignment"
+    VillageManagerAssignmentListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/VillageManagerAssignment"
+    VillageManagerRevokeResult:
+      type: object
+      properties:
+        assignment:
+          $ref: "#/components/schemas/VillageManagerAssignment"
+        replayed:
+          type: boolean
+    VillageManagerRevokeResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/VillageManagerRevokeResult"
+    VillageOperationVillage:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        villageCode:
+          type: string
+        villageName:
+          type: string
+        organizationId:
+          type: [integer, "null"]
+          format: int64
+        province:
+          type: [string, "null"]
+        city:
+          type: [string, "null"]
+        district:
+          type: [string, "null"]
+        town:
+          type: [string, "null"]
+        status:
+          type: string
+    VillageOperationsMetrics:
+      type: object
+      properties:
+        orderCount:
+          type: integer
+          format: int64
+        paidOrderCount:
+          type: integer
+          format: int64
+        paidAmount:
+          type: number
+        pendingShipmentCount:
+          type: integer
+          format: int64
+        pendingAftersaleCount:
+          type: integer
+          format: int64
+        openLogisticsExceptionCount:
+          type: integer
+          format: int64
+        openLogisticsUrgeCount:
+          type: integer
+          format: int64
+        inventoryWarningCount:
+          type: integer
+          format: int64
+        pendingCancellationCount:
+          type: integer
+          format: int64
+        activeManagerCount:
+          type: integer
+          format: int64
+    VillageOperationsDashboardView:
+      type: object
+      properties:
+        village:
+          $ref: "#/components/schemas/VillageOperationVillage"
+        fromInclusive:
+          type: string
+          format: date-time
+        toExclusive:
+          type: string
+          format: date-time
+        generatedAt:
+          type: string
+          format: date-time
+        accessMode:
+          type: string
+          enum: [OPERATIONS, SUPERVISION]
+        metrics:
+          $ref: "#/components/schemas/VillageOperationsMetrics"
+    VillageOperationsDashboardResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/VillageOperationsDashboardView"
 
 
 

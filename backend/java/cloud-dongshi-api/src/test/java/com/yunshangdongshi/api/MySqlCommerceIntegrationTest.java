@@ -12,6 +12,7 @@ import com.yunshangdongshi.finance.domain.CommissionAdjustmentRecord;
 import com.yunshangdongshi.finance.domain.CommissionRuleRecord;
 import com.yunshangdongshi.finance.domain.CommissionRuleVersionRecord;
 import com.yunshangdongshi.inventory.application.InventoryService;
+import com.yunshangdongshi.logistics.application.LogisticsService;
 import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderContact;
 import com.yunshangdongshi.order.application.OrderAddressService;
@@ -32,6 +33,8 @@ import com.yunshangdongshi.wallet.application.TeacherWalletBatchService;
 import com.yunshangdongshi.wallet.application.TeacherWalletMigrationService;
 import com.yunshangdongshi.wallet.application.TeacherWalletQueryService;
 import com.yunshangdongshi.wallet.application.TeacherWalletService;
+import com.yunshangdongshi.village.application.VillageManagerAssignmentService;
+import com.yunshangdongshi.village.application.VillageOperationsDashboardService;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -138,6 +141,15 @@ class MySqlCommerceIntegrationTest {
     private DailyPaymentReconciliationService dailyPaymentReconciliationService;
 
     @Autowired
+    private VillageManagerAssignmentService villageManagerAssignmentService;
+
+    @Autowired
+    private VillageOperationsDashboardService villageOperationsDashboardService;
+
+    @Autowired
+    private LogisticsService logisticsService;
+
+    @Autowired
     private SandboxPaymentGateway sandboxPaymentGateway;
 
     @Autowired
@@ -157,6 +169,7 @@ class MySqlCommerceIntegrationTest {
         grantPlatform(adminId);
         buyerId = insertUser("USR-MYSQL-BUYER");
         villageOne = insertVillage("V-MYSQL-ONE", "东石村");
+        assignManagerForTest(adminId, villageOne);
         categoryId = jdbcTemplate.queryForObject(
                 "SELECT id FROM product_category WHERE category_code = 'AGRI'", Long.class
         );
@@ -459,6 +472,78 @@ class MySqlCommerceIntegrationTest {
         assertEquals(1, monthly.totals().pendingAdjustmentCount());
         assertAmount("20.00", monthly.totals().commissionBase());
         assertAmount("2.50", monthly.totals().accruedCommissionAmount());
+    }
+
+    @Test
+    void villageManagerDashboardAndShippingWorkOnMysql() {
+        long managerId = insertUser("USR-MYSQL-VILLAGE-MANAGER");
+        var assignment = villageManagerAssignmentService.assign(
+                adminId,
+                villageOne,
+                new VillageManagerAssignmentService.AssignRequest(
+                        managerId,
+                        null,
+                        null,
+                        "MySQL 村级负责人授权"
+                )
+        );
+        assertEquals("ACTIVE", assignment.status());
+        OrderRecord order = createPaidOrder(
+                1,
+                "mysql-village-ops-order",
+                "mysql-village-ops-payment"
+        );
+        Instant fromInclusive = Instant.now().minusSeconds(172800);
+        Instant toExclusive = Instant.now().plusSeconds(172800);
+        var dashboard = villageOperationsDashboardService.dashboard(
+                managerId,
+                villageOne,
+                fromInclusive,
+                toExclusive
+        );
+        assertEquals("OPERATIONS", dashboard.accessMode());
+        assertEquals(1L, dashboard.metrics().getOrderCount());
+        assertEquals(1L, dashboard.metrics().getPendingShipmentCount());
+        String packageNo = logisticsService.createPackage(
+                managerId,
+                order.getOrderNo(),
+                "SF",
+                "SF-MYSQL-VILLAGE-MANAGER"
+        );
+        assertTrue(packageNo.startsWith("PKG-"));
+        assertEquals("SHIPPED", orderService.get(
+                order.getOrderNo()
+        ).getDeliveryStatus());
+        long villageTwo = insertVillage("V-MYSQL-TWO", "西石村");
+        var futureAssignment = villageManagerAssignmentService.assign(
+                adminId,
+                villageTwo,
+                new VillageManagerAssignmentService.AssignRequest(
+                        managerId,
+                        LocalDateTime.now(ZoneOffset.UTC).plusDays(1),
+                        null,
+                        "MySQL 未来多村负责人授权"
+                )
+        );
+        assertEquals("ACTIVE", futureAssignment.status());
+        assertEquals(
+                "OPERATIONS",
+                villageOperationsDashboardService.dashboard(
+                        managerId,
+                        villageOne,
+                        fromInclusive,
+                        toExclusive
+                ).accessMode()
+        );
+        assertEquals(ErrorCode.FORBIDDEN, assertThrows(
+                BusinessException.class,
+                () -> villageOperationsDashboardService.dashboard(
+                        managerId,
+                        villageTwo,
+                        fromInclusive,
+                        toExclusive
+                )
+        ).errorCode());
     }
 
     @Test
@@ -897,6 +982,7 @@ class MySqlCommerceIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM village_manager_assignment");
         jdbcTemplate.update("DELETE FROM payment_reconciliation");
         jdbcTemplate.update("DELETE FROM payment_reconciliation_batch");
         jdbcTemplate.update("DELETE FROM finance_export_task");
@@ -950,8 +1036,15 @@ class MySqlCommerceIntegrationTest {
         jdbcTemplate.update("DELETE FROM sys_config");
         jdbcTemplate.update("DELETE FROM org_data_scope");
         jdbcTemplate.update("DELETE FROM org_user_role");
-        jdbcTemplate.update("DELETE FROM org_role_permission");
-        jdbcTemplate.update("DELETE FROM org_role");
+        jdbcTemplate.update("""
+                DELETE FROM org_role_permission
+                WHERE role_id IN (
+                    SELECT id FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'
+                )
+                """);
+        jdbcTemplate.update(
+                "DELETE FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'"
+        );
         jdbcTemplate.update("DELETE FROM identity_account_relation");
         jdbcTemplate.update("DELETE FROM identity_teacher_import_row");
         jdbcTemplate.update("DELETE FROM identity_teacher_import_batch");
@@ -1023,6 +1116,27 @@ class MySqlCommerceIntegrationTest {
                     subject_type, subject_id, scope_type, permission_code, effect, effective_from
                 ) VALUES ('USER', ?, 'PLATFORM', NULL, 'ALLOW', ?)
                 """, userId, effectiveFrom);
+    }
+
+    private void assignManagerForTest(long userId, long villageId) {
+        Long roleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM org_role WHERE role_code = 'MYSQL_TEST_PLATFORM_ROLE'",
+                Long.class
+        );
+        LocalDateTime effectiveFrom = LocalDateTime.now(ZoneOffset.UTC).minusDays(1);
+        jdbcTemplate.update("""
+                INSERT INTO village_manager_assignment(
+                    village_id, village_manager_assignment_no, user_id,
+                    role_id, effective_from, status, changed_by, change_reason
+                ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, 'MySQL 测试负责人授权')
+                """,
+                villageId,
+                "VMA-MYSQL-" + userId + "-" + villageId,
+                userId,
+                roleId,
+                effectiveFrom,
+                userId
+        );
     }
 
     private int scalarInt(String sql, Object... args) {

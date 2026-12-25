@@ -9,6 +9,7 @@ import com.yunshangdongshi.logistics.persistence.PackageMapper;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.organization.application.PermissionService;
+import com.yunshangdongshi.village.application.VillageOperationalAccessService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ public class LogisticsService {
     private final PermissionService permissionService;
     private final LogisticsUrgePolicy urgePolicy;
     private final TransactionTemplate transactionTemplate;
+    private final VillageOperationalAccessService operationalAccess;
 
     public LogisticsService(
             PackageMapper mapper,
@@ -39,7 +41,8 @@ public class LogisticsService {
             LogisticsGateway gateway,
             PermissionService permissionService,
             LogisticsUrgePolicy urgePolicy,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            VillageOperationalAccessService operationalAccess
     ) {
         this.mapper = mapper;
         this.operationsMapper = operationsMapper;
@@ -48,12 +51,15 @@ public class LogisticsService {
         this.permissionService = permissionService;
         this.urgePolicy = urgePolicy;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.operationalAccess = operationalAccess;
     }
 
     @Transactional
     public String createPackage(long userId, String orderNo, String carrierCode, String trackingNo) {
         OrderRecord order = orderService.get(orderNo);
-        permissionService.requireAccess(userId, "logistics:manage", null, order.getVillageId(), null);
+        operationalAccess.requireOperate(
+                userId, "logistics:manage", order.getVillageId()
+        );
         if (carrierCode == null || carrierCode.isBlank() || trackingNo == null || trackingNo.isBlank()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "承运商或运单号不合法");
         }
@@ -70,7 +76,10 @@ public class LogisticsService {
 
     public List<PackageView> listPackagesForAdmin(long operatorUserId, String orderNo) {
         OrderRecord order = orderService.get(orderNo);
-        permissionService.requireAccess(operatorUserId, "logistics:manage", null, order.getVillageId(), null);
+        permissionService.requireAccess(
+                operatorUserId, "logistics:manage", null,
+                order.getVillageId(), null
+        );
         return packageViews(orderNo);
     }
 
@@ -87,7 +96,9 @@ public class LogisticsService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         OrderRecord order = orderService.get(pkg.getOrderNo());
-        permissionService.requireAccess(operatorUserId, "logistics:manage", null, order.getVillageId(), null);
+        operationalAccess.requireOperate(
+                operatorUserId, "logistics:manage", order.getVillageId()
+        );
         try {
             var result = gateway.query(pkg.getCarrierCode(), pkg.getTrackingNo());
             transactionTemplate.executeWithoutResult(status -> {
@@ -111,7 +122,9 @@ public class LogisticsService {
             String description
     ) {
         OrderRecord order = orderService.get(orderNo);
-        permissionService.requireAccess(operatorUserId, "logistics:manage", null, order.getVillageId(), null);
+        operationalAccess.requireOperate(
+                operatorUserId, "logistics:manage", order.getVillageId()
+        );
         if (packageNo != null && !packageNo.isBlank()) {
             PackageMapper.PackageRecord pkg = mapper.selectByPackageNo(packageNo);
             if (pkg == null || !orderNo.equals(pkg.getOrderNo())) {
@@ -154,7 +167,9 @@ public class LogisticsService {
         if (record == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        permissionService.requireAccess(operatorUserId, "logistics:manage", null, record.getVillageId(), null);
+        operationalAccess.requireOperate(
+                operatorUserId, "logistics:manage", record.getVillageId()
+        );
         if (handlingNote == null || handlingNote.isBlank()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "处理说明不能为空");
         }
@@ -209,7 +224,9 @@ public class LogisticsService {
         if (urge == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        permissionService.requireAccess(operatorUserId, "logistics:manage", null, urge.getVillageId(), null);
+        operationalAccess.requireOperate(
+                operatorUserId, "logistics:manage", urge.getVillageId()
+        );
         if (handlingNote == null || handlingNote.isBlank()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "处理说明不能为空");
         }
