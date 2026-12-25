@@ -44,6 +44,8 @@ import com.yunshangdongshi.system.application.ConfigService;
 import com.yunshangdongshi.system.application.SensitiveWordService;
 import com.yunshangdongshi.system.domain.ConfigRecord;
 import com.yunshangdongshi.system.domain.SensitiveWordRuleRecord;
+import com.yunshangdongshi.wallet.application.TeacherWalletQueryService;
+import com.yunshangdongshi.wallet.application.TeacherWalletService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,8 +56,14 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -162,6 +170,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private PackageMapper packageMapper;
+
+    @Autowired
+    private TeacherWalletService teacherWalletService;
+
+    @Autowired
+    private TeacherWalletQueryService teacherWalletQueryService;
 
     @Autowired
     private ReviewService reviewService;
@@ -1973,6 +1987,142 @@ class CommerceFlowIntegrationTest {
     }
 
     @Test
+    void teacherWalletMaintainsAppendOnlyLedgerAndIdempotency() {
+        long teacherId = insertTeacherProfile(buyerId, "T-WALLET-LIFECYCLE", "ACTIVE");
+
+        var issued = teacherWalletService.issue(
+                teacherId, walletCommand("100.00", "ISSUE_BATCH", "ISSUE-001", "教师发币")
+        );
+        assertFalse(issued.replayed());
+        assertAmount("100.00", issued.account().availableBalance());
+        assertEquals(1, count("SELECT COUNT(*) FROM teacher_wallet_ledger"));
+
+        var frozen = teacherWalletService.freeze(
+                teacherId, walletCommand("30.00", "ORDER_PAYMENT", "PAY-001", "订单支付冻结")
+        );
+        assertAmount("70.00", frozen.account().availableBalance());
+        assertAmount("30.00", frozen.account().frozenBalance());
+        var freezeReplay = teacherWalletService.freeze(
+                teacherId, walletCommand("30.00", "ORDER_PAYMENT", "PAY-001", "订单支付冻结")
+        );
+        assertTrue(freezeReplay.replayed());
+        assertEquals(2, count("SELECT COUNT(*) FROM teacher_wallet_ledger"));
+        BusinessException changedAmount = assertThrows(BusinessException.class,
+                () -> teacherWalletService.freeze(
+                        teacherId,
+                        walletCommand("31.00", "ORDER_PAYMENT", "PAY-001", "错误金额重放")
+                ));
+        assertEquals(ErrorCode.CONFLICT, changedAmount.errorCode());
+
+        var confirmed = teacherWalletService.confirm(
+                teacherId, walletCommand("30.00", "ORDER_PAYMENT", "PAY-001", "支付确认消费")
+        );
+        assertAmount("70.00", confirmed.account().availableBalance());
+        assertAmount("0.00", confirmed.account().frozenBalance());
+        BusinessException wrongRelease = assertThrows(BusinessException.class,
+                () -> teacherWalletService.release(
+                        teacherId,
+                        walletCommand("30.00", "ORDER_PAYMENT", "PAY-001", "重复释放")
+                ));
+        assertEquals(ErrorCode.CONFLICT, wrongRelease.errorCode());
+
+        teacherWalletService.freeze(
+                teacherId, walletCommand("20.00", "ORDER_PAYMENT", "PAY-002", "第二笔支付冻结")
+        );
+        var released = teacherWalletService.release(
+                teacherId, walletCommand("20.00", "ORDER_PAYMENT", "PAY-002", "订单取消释放")
+        );
+        assertAmount("70.00", released.account().availableBalance());
+        assertAmount("0.00", released.account().frozenBalance());
+
+        var consumed = teacherWalletService.consume(
+                teacherId, walletCommand("10.00", "DIRECT_CONSUME", "CONSUME-001", "直接消费")
+        );
+        assertAmount("60.00", consumed.account().availableBalance());
+        var refunded = teacherWalletService.refund(
+                teacherId, walletCommand("5.00", "AFTERSALE_REFUND", "REFUND-001", "虚拟币退回")
+        );
+        assertAmount("65.00", refunded.account().availableBalance());
+
+        var myWallet = teacherWalletQueryService.myWallet(buyerId);
+        assertAmount("65.00", myWallet.availableBalance());
+        assertAmount("0.00", myWallet.frozenBalance());
+        assertAmount("65.00", myWallet.totalBalance());
+        assertEquals(7, teacherWalletQueryService.myLedger(buyerId, 50).size());
+        assertEquals(7, teacherWalletQueryService.ledgerForAdmin(
+                adminId, teacherId, 50
+        ).size());
+
+        var reconciliation = teacherWalletQueryService.reconcile(adminId, teacherId);
+        assertTrue(reconciliation.balanced());
+        assertAmount("65.00", reconciliation.accountAvailableBalance());
+        assertAmount("65.00", reconciliation.ledgerAvailableBalance());
+        assertEquals(7, reconciliation.ledgerEntryCount());
+
+        BusinessException foreignUser = assertThrows(BusinessException.class,
+                () -> teacherWalletQueryService.myWallet(otherUserId));
+        assertEquals(ErrorCode.NOT_FOUND, foreignUser.errorCode());
+        BusinessException adminDenied = assertThrows(BusinessException.class,
+                () -> teacherWalletQueryService.walletForAdmin(buyerId, teacherId));
+        assertEquals(ErrorCode.FORBIDDEN, adminDenied.errorCode());
+    }
+
+    @Test
+    void teacherWalletConcurrentConsumeDoesNotOverdraw() throws Exception {
+        long teacherId = insertTeacherProfile(buyerId, "T-WALLET-CONCURRENT", "ACTIVE");
+        teacherWalletService.issue(
+                teacherId,
+                walletCommand("10.00", "ISSUE_BATCH", "ISSUE-CONCURRENT", "并发测试发币")
+        );
+        ExecutorService executor = Executors.newFixedThreadPool(12);
+        CountDownLatch ready = new CountDownLatch(12);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Boolean>> futures = new ArrayList<>();
+        try {
+            for (int index = 0; index < 12; index++) {
+                int sequence = index;
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await(5, TimeUnit.SECONDS);
+                    try {
+                        teacherWalletService.consume(
+                                teacherId,
+                                walletCommand(
+                                        "1.00",
+                                        "CONCURRENT_CONSUME",
+                                        "CONSUME-" + sequence,
+                                        "并发消费"
+                                )
+                        );
+                        return true;
+                    } catch (BusinessException exception) {
+                        assertEquals(ErrorCode.CONFLICT, exception.errorCode());
+                        return false;
+                    }
+                }));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            int success = 0;
+            int conflict = 0;
+            for (Future<Boolean> future : futures) {
+                if (future.get(15, TimeUnit.SECONDS)) {
+                    success++;
+                } else {
+                    conflict++;
+                }
+            }
+            assertEquals(10, success);
+            assertEquals(2, conflict);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertAmount("0.00", teacherWalletQueryService.myWallet(buyerId).availableBalance());
+        assertEquals(11, count("SELECT COUNT(*) FROM teacher_wallet_ledger"));
+        assertTrue(teacherWalletQueryService.reconcile(adminId, teacherId).balanced());
+    }
+
+    @Test
     void productDictionaryManagesCategoriesTagsAndSensitiveWords() {
         ProductCategoryRecord category = productDictionaryService.createCategory(
                 adminId, "FRUIT", "水果", 2, null
@@ -2521,6 +2671,8 @@ class CommerceFlowIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM teacher_wallet_ledger");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_account");
         jdbcTemplate.update("DELETE FROM logistics_exception");
         jdbcTemplate.update("DELETE FROM logistics_urge");
         jdbcTemplate.update("DELETE FROM logistics_tracking");
@@ -2565,6 +2717,7 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM org_user_role");
         jdbcTemplate.update("DELETE FROM org_role_permission");
         jdbcTemplate.update("DELETE FROM org_role");
+        jdbcTemplate.update("DELETE FROM identity_teacher_profile");
         jdbcTemplate.update("DELETE FROM identity_user_address");
         jdbcTemplate.update("DELETE FROM identity_user");
         jdbcTemplate.update("DELETE FROM village");
@@ -2577,6 +2730,45 @@ class CommerceFlowIntegrationTest {
                 """, userNo, userNo);
         return jdbcTemplate.queryForObject(
                 "SELECT id FROM identity_user WHERE user_no = ?", Long.class, userNo
+        );
+    }
+
+    private long insertTeacherProfile(long userId, String teacherNo, String status) {
+        jdbcTemplate.update("""
+                INSERT INTO identity_teacher_profile(
+                    teacher_no, user_id, organization_id, prebuilt_name,
+                    mobile_hash, status, activated_at
+                ) VALUES (
+                    ?, ?, 1, ?, ?, ?,
+                    CASE WHEN ? = 'ACTIVE' THEN CURRENT_TIMESTAMP ELSE NULL END
+                )
+                """,
+                teacherNo,
+                userId,
+                teacherNo,
+                "teacher-" + teacherNo,
+                status,
+                status
+        );
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM identity_teacher_profile WHERE teacher_no = ?",
+                Long.class,
+                teacherNo
+        );
+    }
+
+    private TeacherWalletService.WalletCommand walletCommand(
+            String amount,
+            String businessType,
+            String businessNo,
+            String reason
+    ) {
+        return new TeacherWalletService.WalletCommand(
+                new BigDecimal(amount),
+                businessType,
+                businessNo,
+                reason,
+                adminId
         );
     }
 

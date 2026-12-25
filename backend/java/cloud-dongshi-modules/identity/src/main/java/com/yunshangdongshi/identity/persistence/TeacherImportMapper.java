@@ -2,6 +2,7 @@ package com.yunshangdongshi.identity.persistence;
 
 import com.yunshangdongshi.identity.domain.TeacherImportBatch;
 import com.yunshangdongshi.identity.domain.TeacherImportRow;
+import com.yunshangdongshi.identity.domain.TeacherIdentityRecord;
 import com.yunshangdongshi.identity.domain.TeacherProfile;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Options;
@@ -118,4 +119,21 @@ public interface TeacherImportMapper {
             WHERE user_id = #{userId} AND status <> 'CLOSED'
             """)
     int countByUser(@Param("userId") long userId);
+
+    @Select("""
+            SELECT id, user_id, organization_id, status, teacher_no, prebuilt_name
+            FROM identity_teacher_profile
+            WHERE id = #{teacherId}
+            """)
+    TeacherIdentityRecord selectIdentityById(@Param("teacherId") long teacherId);
+
+    @Select("""
+            SELECT id, user_id, organization_id, status, teacher_no, prebuilt_name
+            FROM identity_teacher_profile
+            WHERE user_id = #{userId} AND status = 'ACTIVE'
+            ORDER BY id
+            """)
+    List<TeacherIdentityRecord> selectActiveIdentitiesByUser(
+            @Param("userId") long userId
+    );
 }

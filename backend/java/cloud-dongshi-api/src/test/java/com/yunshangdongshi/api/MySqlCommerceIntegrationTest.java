@@ -17,6 +17,8 @@ import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
 import com.yunshangdongshi.system.application.ConfigService;
 import com.yunshangdongshi.system.domain.ConfigRecord;
+import com.yunshangdongshi.wallet.application.TeacherWalletQueryService;
+import com.yunshangdongshi.wallet.application.TeacherWalletService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -85,6 +87,12 @@ class MySqlCommerceIntegrationTest {
 
     @Autowired
     private ConfigService configService;
+
+    @Autowired
+    private TeacherWalletService teacherWalletService;
+
+    @Autowired
+    private TeacherWalletQueryService teacherWalletQueryService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -379,6 +387,74 @@ class MySqlCommerceIntegrationTest {
         ));
     }
 
+    @Test
+    void teacherWalletConcurrentConsumeDoesNotOverdrawOnMysql() throws Exception {
+        long teacherId = insertTeacherProfile(buyerId, "T-MYSQL-WALLET");
+        teacherWalletService.issue(
+                teacherId,
+                new TeacherWalletService.WalletCommand(
+                        new BigDecimal("10.00"),
+                        "ISSUE_BATCH",
+                        "MYSQL-WALLET-ISSUE",
+                        "MySQL 并发测试发币",
+                        adminId
+                )
+        );
+        ExecutorService executor = Executors.newFixedThreadPool(12);
+        CountDownLatch ready = new CountDownLatch(12);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Boolean>> futures = new ArrayList<>();
+        try {
+            for (int index = 0; index < 12; index++) {
+                int sequence = index;
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await(5, TimeUnit.SECONDS);
+                    try {
+                        teacherWalletService.consume(
+                                teacherId,
+                                new TeacherWalletService.WalletCommand(
+                                        new BigDecimal("1.00"),
+                                        "MYSQL_CONCURRENT_CONSUME",
+                                        "MYSQL-WALLET-CONSUME-" + sequence,
+                                        "MySQL 并发消费",
+                                        adminId
+                                )
+                        );
+                        return true;
+                    } catch (BusinessException exception) {
+                        assertEquals(ErrorCode.CONFLICT, exception.errorCode());
+                        return false;
+                    }
+                }));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            int success = 0;
+            int conflict = 0;
+            for (Future<Boolean> future : futures) {
+                if (future.get(15, TimeUnit.SECONDS)) {
+                    success++;
+                } else {
+                    conflict++;
+                }
+            }
+            assertEquals(10, success);
+            assertEquals(2, conflict);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(0, scalarInt(
+                "SELECT available_balance FROM teacher_wallet_account WHERE teacher_id = ?",
+                teacherId
+        ));
+        assertEquals(11, count(
+                "SELECT COUNT(*) FROM teacher_wallet_ledger WHERE teacher_id = ?",
+                teacherId
+        ));
+        assertTrue(teacherWalletQueryService.reconcile(adminId, teacherId).balanced());
+    }
+
     private OrderRecord createPaidOrder(
             int quantity,
             String orderIdempotencyKey,
@@ -457,6 +533,8 @@ class MySqlCommerceIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM teacher_wallet_ledger");
+        jdbcTemplate.update("DELETE FROM teacher_wallet_account");
         jdbcTemplate.update("DELETE FROM logistics_exception");
         jdbcTemplate.update("DELETE FROM logistics_urge");
         jdbcTemplate.update("DELETE FROM logistics_tracking");
@@ -518,6 +596,22 @@ class MySqlCommerceIntegrationTest {
                 """, userNo, userNo);
         return jdbcTemplate.queryForObject(
                 "SELECT id FROM identity_user WHERE user_no = ?", Long.class, userNo
+        );
+    }
+
+    private long insertTeacherProfile(long userId, String teacherNo) {
+        jdbcTemplate.update("""
+                INSERT INTO identity_teacher_profile(
+                    teacher_no, user_id, organization_id, prebuilt_name,
+                    mobile_hash, status, activated_at
+                ) VALUES (
+                    ?, ?, 1, ?, ?, 'ACTIVE', CURRENT_TIMESTAMP
+                )
+                """, teacherNo, userId, teacherNo, "mysql-" + teacherNo);
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM identity_teacher_profile WHERE teacher_no = ?",
+                Long.class,
+                teacherNo
         );
     }
 

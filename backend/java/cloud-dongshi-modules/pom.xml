@@ -23,6 +23,7 @@
         <module>aftersale</module>
         <module>logistics</module>
         <module>review</module>
+        <module>teacher-wallet</module>
     </modules>
 </project>
 

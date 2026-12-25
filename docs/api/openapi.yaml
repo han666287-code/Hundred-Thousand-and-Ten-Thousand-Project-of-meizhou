@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.21.0
+  version: 0.22.0
   description: >-
-    P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
+    P1 至 P4 已实现业务接口契约。接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
 servers:
   - url: /api/v1
@@ -2004,10 +2004,100 @@ paths:
               schema:
                 $ref: "#/components/schemas/PackageCreateResponse"
 
+  /teacher-wallet/me:
+    get:
+      operationId: getMyTeacherWallet
+      summary: 查询当前已激活教师本人的虚拟币余额
+      responses:
+        "200":
+          description: 当前教师虚拟币账户；未开户时返回 NOT_OPENED 和零余额
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherWalletAccountResponse"
+
+  /teacher-wallet/me/ledger:
+    get:
+      operationId: listMyTeacherWalletLedger
+      summary: 查询当前教师本人的虚拟币账本明细
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: 当前教师虚拟币追加账本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherWalletLedgerListResponse"
+
+  /admin/teacher-wallets/{teacherId}:
+    get:
+      operationId: getTeacherWalletForAdmin
+      summary: 管理端查询教师虚拟币账户（需 teacher:wallet:read 与组织范围）
+      parameters:
+        - $ref: "#/components/parameters/TeacherId"
+      responses:
+        "200":
+          description: 教师虚拟币账户
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherWalletAccountResponse"
+
+  /admin/teacher-wallets/{teacherId}/ledger:
+    get:
+      operationId: listTeacherWalletLedgerForAdmin
+      summary: 管理端查询教师虚拟币账本（需 teacher:wallet:read 与组织范围）
+      parameters:
+        - $ref: "#/components/parameters/TeacherId"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: 教师虚拟币追加账本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherWalletLedgerListResponse"
+
+  /admin/teacher-wallets/{teacherId}/reconciliation:
+    get:
+      operationId: reconcileTeacherWallet
+      summary: 核对教师虚拟币账户余额与账本汇总（需 teacher:wallet:read 与组织范围）
+      parameters:
+        - $ref: "#/components/parameters/TeacherId"
+      responses:
+        "200":
+          description: 虚拟币账户与追加账本汇总核对结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherWalletReconciliationResponse"
+
 components:
   parameters:
     ProductId:
       name: productId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    TeacherId:
+      name: teacherId
       in: path
       required: true
       schema:
@@ -4101,6 +4191,117 @@ components:
             data:
               type: string
               description: 包裹编号
+    TeacherWalletAccount:
+      type: object
+      properties:
+        accountNo:
+          type: [string, "null"]
+        teacherId:
+          type: integer
+          format: int64
+        organizationId:
+          type: integer
+          format: int64
+        currencyCode:
+          type: string
+          description: VIRTUAL_CNY 表示与人民币 1:1 的教师虚拟币
+        availableBalance:
+          type: number
+        frozenBalance:
+          type: number
+        totalBalance:
+          type: number
+        version:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, NOT_OPENED]
+    TeacherWalletAccountResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TeacherWalletAccount"
+    TeacherWalletLedgerEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        ledgerNo:
+          type: string
+        accountId:
+          type: integer
+          format: int64
+        teacherId:
+          type: integer
+          format: int64
+        organizationId:
+          type: integer
+          format: int64
+        businessType:
+          type: string
+        businessNo:
+          type: string
+        entryType:
+          type: string
+          enum: [ISSUE, CONSUME, FREEZE, CONFIRM, RELEASE, REFUND]
+        deltaAvailable:
+          type: number
+        deltaFrozen:
+          type: number
+        availableBefore:
+          type: number
+        availableAfter:
+          type: number
+        frozenBefore:
+          type: number
+        frozenAfter:
+          type: number
+        reason:
+          type: string
+        operatorUserId:
+          type: [integer, "null"]
+          format: int64
+        occurredAt:
+          type: string
+          format: date-time
+    TeacherWalletLedgerListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/TeacherWalletLedgerEntry"
+    TeacherWalletReconciliation:
+      type: object
+      properties:
+        teacherId:
+          type: integer
+          format: int64
+        accountAvailableBalance:
+          type: number
+        accountFrozenBalance:
+          type: number
+        ledgerAvailableBalance:
+          type: number
+        ledgerFrozenBalance:
+          type: number
+        ledgerEntryCount:
+          type: integer
+          format: int64
+        balanced:
+          type: boolean
+    TeacherWalletReconciliationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TeacherWalletReconciliation"
 
 
 
