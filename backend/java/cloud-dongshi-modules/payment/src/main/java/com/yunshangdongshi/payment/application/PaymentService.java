@@ -2,6 +2,7 @@ package com.yunshangdongshi.payment.application;
 
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.order.application.CommissionEventPort;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.domain.PaymentMerchantRecord;
@@ -23,6 +24,7 @@ public class PaymentService {
     private final PaymentMerchantService merchantService;
     private final PaymentCompositionService compositionService;
     private final PaymentRefundService refundService;
+    private final CommissionEventPort commissionEventPort;
 
     public PaymentService(
             PaymentMapper mapper,
@@ -30,7 +32,8 @@ public class PaymentService {
             PaymentGateway gateway,
             PaymentMerchantService merchantService,
             PaymentCompositionService compositionService,
-            PaymentRefundService refundService
+            PaymentRefundService refundService,
+            CommissionEventPort commissionEventPort
     ) {
         this.mapper = mapper;
         this.orderService = orderService;
@@ -38,6 +41,7 @@ public class PaymentService {
         this.merchantService = merchantService;
         this.compositionService = compositionService;
         this.refundService = refundService;
+        this.commissionEventPort = commissionEventPort;
     }
 
     @Transactional
@@ -137,7 +141,7 @@ public class PaymentService {
             return;
         }
         if (mapper.markPlanPaid(plan.paymentPlanNo()) == 1) {
-            if (!orderService.markPaid(plan.orderNo(), verified.amount())) {
+            if (!orderService.markPaid(plan.orderNo(), plan.amount())) {
                 mapper.insertException(
                         "PEX-" + UUID.randomUUID(),
                         plan.orderNo(),
@@ -146,12 +150,24 @@ public class PaymentService {
                         "LATE_PAYMENT_SUCCESS",
                         "支付成功时订单已取消，需人工核对退款"
                 );
+            } else {
+                commissionEventPort.accruePaidOrder(
+                        plan.orderNo(),
+                        plan.wechatAmount(),
+                        plan.virtualCurrencyAmount()
+                );
             }
             return;
         }
         PaymentPlanRecord current = mapper.selectPlan(plan.paymentPlanNo());
         if (current != null && "PAID".equals(current.status())) {
-            orderService.markPaid(plan.orderNo(), verified.amount());
+            if (orderService.markPaid(plan.orderNo(), plan.amount())) {
+                commissionEventPort.accruePaidOrder(
+                        plan.orderNo(),
+                        plan.wechatAmount(),
+                        plan.virtualCurrencyAmount()
+                );
+            }
             return;
         }
         String currentStatus = current == null ? "UNKNOWN" : current.status();

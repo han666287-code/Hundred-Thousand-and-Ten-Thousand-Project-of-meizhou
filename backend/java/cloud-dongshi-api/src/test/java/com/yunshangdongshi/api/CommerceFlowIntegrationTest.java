@@ -5,6 +5,12 @@ import com.yunshangdongshi.aftersale.application.AftersaleEvidenceService;
 import com.yunshangdongshi.aftersale.domain.AftersaleRecord;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.finance.application.CommissionAdjustmentService;
+import com.yunshangdongshi.finance.application.CommissionRuleService;
+import com.yunshangdongshi.finance.domain.CommissionAccrualRecord;
+import com.yunshangdongshi.finance.domain.CommissionAdjustmentRecord;
+import com.yunshangdongshi.finance.domain.CommissionRuleRecord;
+import com.yunshangdongshi.finance.domain.CommissionRuleVersionRecord;
 import com.yunshangdongshi.identity.application.IdentityProfileService;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.logistics.application.LogisticsService;
@@ -199,6 +205,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private ReviewService reviewService;
+
+    @Autowired
+    private CommissionRuleService commissionRuleService;
+
+    @Autowired
+    private CommissionAdjustmentService commissionAdjustmentService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -2821,6 +2833,352 @@ class CommerceFlowIntegrationTest {
         ));
     }
 
+    @Test
+    void commissionRulesSnapshotAccrualAndAppendOnlyRefundAdjustments() {
+        OrderRecord withoutRule = createOrder(2, "commission-order-no-rule");
+        assertNull(orderService.get(withoutRule.getOrderNo()).getCommissionRuleVersionId());
+        assertNull(orderService.get(withoutRule.getOrderNo()).getCommissionRate());
+        payOrder(withoutRule, "commission-payment-no-rule");
+        CommissionAccrualRecord unconfigured = commissionAdjustmentService.accrual(
+                adminId, withoutRule.getOrderNo()
+        );
+        assertEquals("RATE_UNCONFIGURED", unconfigured.status());
+        assertNull(unconfigured.ruleVersionId());
+        assertNull(unconfigured.commissionRate());
+        assertNull(unconfigured.accruedAmount());
+        assertAmount("20.00", unconfigured.productWechatAmount());
+        assertAmount("0.00", unconfigured.productVirtualAmount());
+        assertAmount("20.00", unconfigured.commissionBase());
+        assertEquals("UNROUNDED", unconfigured.roundingStatus());
+        assertEquals("NOT_SETTLED", unconfigured.settlementStatus());
+
+        BusinessException createDenied = assertThrows(BusinessException.class,
+                () -> commissionRuleService.createRule(
+                        buyerId,
+                        new CommissionRuleService.RuleCreateRequest(
+                                "COMMISSION_DENIED",
+                                "越权佣金规则",
+                                "PLATFORM",
+                                null
+                        )
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, createDenied.errorCode());
+
+        CommissionRuleRecord platformRule = commissionRuleService.createRule(
+                adminId,
+                new CommissionRuleService.RuleCreateRequest(
+                        "PLATFORM_COMMISSION",
+                        "平台佣金规则",
+                        "PLATFORM",
+                        null
+                )
+        );
+        LocalDateTime effectiveFrom =
+                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1);
+        CommissionRuleVersionRecord platformVersion =
+                commissionRuleService.createVersion(
+                        adminId,
+                        platformRule.ruleCode(),
+                        new CommissionRuleService.VersionCreateRequest(
+                                new BigDecimal("0.05"),
+                                effectiveFrom,
+                                null,
+                                "平台比例"
+                        )
+                );
+        commissionRuleService.activateVersion(
+                adminId, platformRule.ruleCode(), platformVersion.versionNo()
+        );
+
+        CommissionRuleRecord villageRule = commissionRuleService.createRule(
+                adminId,
+                new CommissionRuleService.RuleCreateRequest(
+                        "VILLAGE_COMMISSION_ONE",
+                        "东石村佣金规则",
+                        "VILLAGE",
+                        villageOne
+                )
+        );
+        CommissionRuleVersionRecord villageVersion =
+                commissionRuleService.createVersion(
+                        adminId,
+                        villageRule.ruleCode(),
+                        new CommissionRuleService.VersionCreateRequest(
+                                new BigDecimal("0.125"),
+                                effectiveFrom,
+                                null,
+                                "东石村比例"
+                        )
+                );
+        commissionRuleService.activateVersion(
+                adminId, villageRule.ruleCode(), villageVersion.versionNo()
+        );
+
+        OrderRecord configured = createOrder(3, "commission-order-configured");
+        OrderRecord configuredSnapshot = orderService.get(configured.getOrderNo());
+        assertEquals(
+                villageVersion.id(),
+                configuredSnapshot.getCommissionRuleVersionId()
+        );
+        assertAmount("0.125", configuredSnapshot.getCommissionRate());
+        payOrder(configured, "commission-payment-configured");
+
+        CommissionAccrualRecord accrual = commissionAdjustmentService.accrual(
+                adminId, configured.getOrderNo()
+        );
+        assertEquals("CALCULATED", accrual.status());
+        assertEquals(villageVersion.id(), accrual.ruleVersionId());
+        assertAmount("0.125", accrual.commissionRate());
+        assertAmount("30.00", accrual.productWechatAmount());
+        assertAmount("0.00", accrual.productVirtualAmount());
+        assertAmount("30.00", accrual.commissionBase());
+        assertAmount("3.75", accrual.accruedAmount());
+        assertEquals("UNROUNDED", accrual.roundingStatus());
+        assertEquals("NOT_SETTLED", accrual.settlementStatus());
+
+        CommissionRuleVersionRecord newVersion =
+                commissionRuleService.createVersion(
+                        adminId,
+                        villageRule.ruleCode(),
+                        new CommissionRuleService.VersionCreateRequest(
+                                new BigDecimal("0.20"),
+                                effectiveFrom.plusSeconds(1),
+                                null,
+                                "调整后的比例"
+                        )
+                );
+        commissionRuleService.activateVersion(
+                adminId, villageRule.ruleCode(), newVersion.versionNo()
+        );
+        OrderRecord historicalOrder = orderService.get(configured.getOrderNo());
+        assertEquals(
+                villageVersion.id(),
+                historicalOrder.getCommissionRuleVersionId()
+        );
+        assertAmount("0.125", historicalOrder.getCommissionRate());
+        CommissionAccrualRecord historicalAccrual =
+                commissionAdjustmentService.accrual(
+                        adminId, configured.getOrderNo()
+                );
+        assertEquals(villageVersion.id(), historicalAccrual.ruleVersionId());
+        assertAmount("0.125", historicalAccrual.commissionRate());
+        assertAmount("3.75", historicalAccrual.accruedAmount());
+
+        OrderRecord latestOrder = createOrder(1, "commission-order-latest");
+        OrderRecord latestSnapshot = orderService.get(latestOrder.getOrderNo());
+        assertEquals(
+                newVersion.id(),
+                latestSnapshot.getCommissionRuleVersionId()
+        );
+        assertAmount("0.20", latestSnapshot.getCommissionRate());
+
+        paymentService.refund(
+                configured.getOrderNo(),
+                new BigDecimal("13.00"),
+                "commission-refund-one"
+        );
+        paymentService.refund(
+                configured.getOrderNo(),
+                new BigDecimal("13.00"),
+                "commission-refund-one"
+        );
+        List<CommissionAdjustmentRecord> adjustments =
+                commissionAdjustmentService.adjustments(
+                        adminId, configured.getOrderNo()
+                );
+        assertEquals(1, adjustments.size());
+        CommissionAdjustmentRecord adjustment = adjustments.get(0);
+        assertEquals("PENDING_CONFIRMATION", adjustment.status());
+        assertAmount("13.00", adjustment.refundAmount());
+        assertNull(adjustment.baseReduction());
+        assertNull(adjustment.adjustmentAmount());
+        assertAmount(
+                "3.75",
+                commissionAdjustmentService.accrual(
+                        adminId, configured.getOrderNo()
+                ).accruedAmount()
+        );
+
+        long villageReader = insertUser("USR-COMMISSION-READER");
+        grantVillage(
+                villageReader, villageOne, "finance:commission:read"
+        );
+        assertNotNull(
+                commissionAdjustmentService.accrual(
+                        villageReader, configured.getOrderNo()
+                )
+        );
+        BusinessException adjustDenied = assertThrows(BusinessException.class,
+                () -> commissionAdjustmentService.confirm(
+                        villageReader,
+                        adjustment.adjustmentNo(),
+                        new CommissionAdjustmentService.ConfirmRequest(
+                                new BigDecimal("10.00"),
+                                new BigDecimal("1.2500000000"),
+                                "越权确认"
+                        )
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, adjustDenied.errorCode());
+        BusinessException buyerReadDenied = assertThrows(BusinessException.class,
+                () -> commissionAdjustmentService.accrual(
+                        buyerId, configured.getOrderNo()
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, buyerReadDenied.errorCode());
+
+        CommissionAdjustmentService.AdjustmentResult confirmed =
+                commissionAdjustmentService.confirm(
+                        adminId,
+                        adjustment.adjustmentNo(),
+                        new CommissionAdjustmentService.ConfirmRequest(
+                                new BigDecimal("10.00"),
+                                new BigDecimal("1.2500000000"),
+                                "按人工核定调整"
+                        )
+                );
+        assertFalse(confirmed.replayed());
+        assertEquals("CONFIRMED", confirmed.adjustment().status());
+        assertAmount("10.00", confirmed.adjustment().baseReduction());
+        assertAmount("1.25", confirmed.adjustment().adjustmentAmount());
+        assertEquals(adminId, confirmed.adjustment().confirmedBy());
+        assertEquals("按人工核定调整", confirmed.adjustment().confirmReason());
+        assertNotNull(confirmed.adjustment().confirmedAt());
+        CommissionAdjustmentService.AdjustmentResult replay =
+                commissionAdjustmentService.confirm(
+                        adminId,
+                        adjustment.adjustmentNo(),
+                        new CommissionAdjustmentService.ConfirmRequest(
+                                new BigDecimal("10.00"),
+                                new BigDecimal("1.2500000000"),
+                                "按人工核定调整"
+                        )
+                );
+        assertTrue(replay.replayed());
+        BusinessException replayConflict = assertThrows(
+                BusinessException.class,
+                () -> commissionAdjustmentService.confirm(
+                        adminId,
+                        adjustment.adjustmentNo(),
+                        new CommissionAdjustmentService.ConfirmRequest(
+                                new BigDecimal("10.00"),
+                                new BigDecimal("1.00"),
+                                "按人工核定调整"
+                        )
+                )
+        );
+        assertEquals(ErrorCode.CONFLICT, replayConflict.errorCode());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event "
+                        + "WHERE action_code = 'CONFIRM_COMMISSION_ADJUSTMENT' "
+                        + "AND object_id = ?",
+                adjustment.adjustmentNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM audit_event "
+                        + "WHERE action_code = 'ACTIVATE_COMMISSION_VERSION' "
+                        + "AND object_id = ?",
+                "VILLAGE_COMMISSION_ONE:" + newVersion.versionNo()
+        ));
+
+        paymentService.refund(
+                configured.getOrderNo(),
+                new BigDecimal("10.00"),
+                "commission-refund-two"
+        );
+        CommissionAdjustmentRecord second = commissionAdjustmentService
+                .adjustments(adminId, configured.getOrderNo()).stream()
+                .filter(item -> "PENDING_CONFIRMATION".equals(item.status()))
+                .findFirst()
+                .orElseThrow();
+        BusinessException overAdjusted = assertThrows(BusinessException.class,
+                () -> commissionAdjustmentService.confirm(
+                        adminId,
+                        second.adjustmentNo(),
+                        new CommissionAdjustmentService.ConfirmRequest(
+                                new BigDecimal("21.00"),
+                                new BigDecimal("1.00"),
+                                "超过原成交基数"
+                        )
+                ));
+        assertEquals(ErrorCode.CONFLICT, overAdjusted.errorCode());
+        assertEquals("PENDING_CONFIRMATION", commissionAdjustmentService
+                .adjustments(adminId, configured.getOrderNo()).stream()
+                .filter(item -> item.adjustmentNo().equals(second.adjustmentNo()))
+                .findFirst()
+                .orElseThrow()
+                .status());
+    }
+
+    @Test
+    void commissionAccrualIncludesVirtualCurrencyAndExcludesFreight() {
+        CommissionRuleRecord rule = commissionRuleService.createRule(
+                adminId,
+                new CommissionRuleService.RuleCreateRequest(
+                        "PLATFORM_COMMISSION_MIXED",
+                        "混合支付佣金规则",
+                        "PLATFORM",
+                        null
+                )
+        );
+        CommissionRuleVersionRecord version =
+                commissionRuleService.createVersion(
+                        adminId,
+                        rule.ruleCode(),
+                        new CommissionRuleService.VersionCreateRequest(
+                                new BigDecimal("0.06"),
+                                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1),
+                                null,
+                                "混合支付测试比例"
+                        )
+                );
+        commissionRuleService.activateVersion(
+                adminId, rule.ruleCode(), version.versionNo()
+        );
+        OrderRecord order = createOrder(3, "commission-order-mixed");
+        Map<String, String> payment = paymentService.createPayment(
+                buyerId,
+                order.getOrderNo(),
+                "commission-payment-mixed"
+        );
+        String planNo = payment.get("paymentPlanNo");
+        jdbcTemplate.update(
+                "UPDATE payment_plan SET wechat_amount = 26.00, "
+                        + "virtual_currency_amount = 10.00 WHERE payment_plan_no = ?",
+                planNo
+        );
+        jdbcTemplate.update(
+                "UPDATE payment_plan_component SET amount = 26.00 "
+                        + "WHERE payment_plan_no = ? AND channel_type = 'WECHAT'",
+                planNo
+        );
+        jdbcTemplate.update(
+                "UPDATE payment_transaction SET amount = 26.00 "
+                        + "WHERE payment_plan_no = ?",
+                planNo
+        );
+        jdbcTemplate.update("""
+                INSERT INTO payment_plan_component(
+                    payment_plan_no, component_no, channel_type,
+                    amount, status, result_summary
+                ) VALUES (?, 2, 'VIRTUAL_CURRENCY', 10.00, 'SUCCESS', '测试已冻结并确认')
+                """, planNo);
+        paymentService.callback(
+                payment.get("channelTransactionNo") + "|26.00|SUCCESS",
+                "sandbox-valid"
+        );
+        assertAmount("36.00", orderService.get(order.getOrderNo()).getPaidAmount());
+        CommissionAccrualRecord accrual = commissionAdjustmentService.accrual(
+                adminId, order.getOrderNo()
+        );
+        assertAmount("20.00", accrual.productWechatAmount());
+        assertAmount("10.00", accrual.productVirtualAmount());
+        assertAmount("30.00", accrual.commissionBase());
+        assertAmount("1.80", accrual.accruedAmount());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM commission_accrual WHERE order_no = ?",
+                order.getOrderNo()
+        ));
+    }
+
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
@@ -2830,6 +3188,11 @@ class CommerceFlowIntegrationTest {
 
     private OrderRecord createPaidOrder(int quantity, String orderIdempotencyKey, String paymentIdempotencyKey) {
         OrderRecord order = createOrder(quantity, orderIdempotencyKey);
+        payOrder(order, paymentIdempotencyKey);
+        return order;
+    }
+
+    private void payOrder(OrderRecord order, String paymentIdempotencyKey) {
         Map<String, String> created = paymentService.createPayment(
                 buyerId, order.getOrderNo(), paymentIdempotencyKey
         );
@@ -2837,7 +3200,6 @@ class CommerceFlowIntegrationTest {
                 created.get("channelTransactionNo") + "|" + created.get("amount") + "|SUCCESS",
                 "sandbox-valid"
         );
-        return order;
     }
 
     private long createAndPublishProduct(long villageId, String name, String price) {
@@ -2916,6 +3278,10 @@ class CommerceFlowIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM commission_adjustment");
+        jdbcTemplate.update("DELETE FROM commission_accrual");
+        jdbcTemplate.update("DELETE FROM commission_rule_version");
+        jdbcTemplate.update("DELETE FROM commission_rule");
         jdbcTemplate.update("DELETE FROM teacher_wallet_exception");
         jdbcTemplate.update("DELETE FROM teacher_wallet_correction");
         jdbcTemplate.update("DELETE FROM teacher_wallet_transfer");

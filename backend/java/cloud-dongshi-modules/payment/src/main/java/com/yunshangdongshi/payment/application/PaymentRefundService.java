@@ -3,6 +3,7 @@ package com.yunshangdongshi.payment.application;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.order.application.OrderService;
+import com.yunshangdongshi.order.application.CommissionEventPort;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.payment.domain.PaymentPlanRecord;
@@ -30,6 +31,7 @@ public class PaymentRefundService {
     private final PermissionService permissionService;
     private final PaymentGateway gateway;
     private final RefundAllocationService allocationService;
+    private final CommissionEventPort commissionEventPort;
     private final TransactionTemplate transactionTemplate;
 
     public PaymentRefundService(
@@ -39,6 +41,7 @@ public class PaymentRefundService {
             PermissionService permissionService,
             PaymentGateway gateway,
             RefundAllocationService allocationService,
+            CommissionEventPort commissionEventPort,
             PlatformTransactionManager transactionManager
     ) {
         this.paymentMapper = paymentMapper;
@@ -47,6 +50,7 @@ public class PaymentRefundService {
         this.permissionService = permissionService;
         this.gateway = gateway;
         this.allocationService = allocationService;
+        this.commissionEventPort = commissionEventPort;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -243,6 +247,9 @@ public class PaymentRefundService {
                 int changed = refundMapper.markRefundSuccess(refundNo, channelRefundNo);
                 if (changed == 1) {
                     orderService.addRefundedAmount(refund.orderNo(), refund.amount());
+                    commissionEventPort.recordRefundAdjustment(
+                            refund.orderNo(), refund.refundNo(), refund.amount()
+                    );
                 }
             } else {
                 refundMapper.markRefundNonSuccess(refundNo, state.name(), safeMessage);

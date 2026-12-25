@@ -25,6 +25,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
         "com.yunshangdongshi.logistics.persistence",
         "com.yunshangdongshi.review.persistence",
         "com.yunshangdongshi.wallet.persistence",
+        "com.yunshangdongshi.finance.persistence",
         "com.yunshangdongshi.infrastructure.idempotency"
 })
 public class CloudDongshiApplication {

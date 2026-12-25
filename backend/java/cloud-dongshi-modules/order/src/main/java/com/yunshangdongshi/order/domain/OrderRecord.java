@@ -12,6 +12,8 @@ public class OrderRecord {
     private BigDecimal totalAmount;
     private BigDecimal freightAmount;
     private String freightRuleVersion;
+    private Long commissionRuleVersionId;
+    private BigDecimal commissionRate;
     private BigDecimal payAmount;
     private BigDecimal paidAmount;
     private BigDecimal refundedAmount;
@@ -41,6 +43,10 @@ public class OrderRecord {
     public void setFreightAmount(BigDecimal freightAmount) { this.freightAmount = freightAmount; }
     public String getFreightRuleVersion() { return freightRuleVersion; }
     public void setFreightRuleVersion(String freightRuleVersion) { this.freightRuleVersion = freightRuleVersion; }
+    public Long getCommissionRuleVersionId() { return commissionRuleVersionId; }
+    public void setCommissionRuleVersionId(Long commissionRuleVersionId) { this.commissionRuleVersionId = commissionRuleVersionId; }
+    public BigDecimal getCommissionRate() { return commissionRate; }
+    public void setCommissionRate(BigDecimal commissionRate) { this.commissionRate = commissionRate; }
     public BigDecimal getPayAmount() { return payAmount; }
     public void setPayAmount(BigDecimal payAmount) { this.payAmount = payAmount; }
     public BigDecimal getPaidAmount() { return paidAmount; }

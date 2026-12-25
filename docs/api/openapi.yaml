@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.23.0
+  version: 0.24.0
   description: >-
     P1 至 P4 已实现业务接口契约。接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -2344,6 +2344,134 @@ paths:
               schema:
                 $ref: "#/components/schemas/TeacherWalletLedgerListResponse"
 
+  /admin/commission-rules:
+    get:
+      operationId: listCommissionRules
+      summary: 查询佣金规则及版本（需 finance:commission:read）
+      responses:
+        "200":
+          description: 佣金规则和版本列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionRuleListResponse"
+    post:
+      operationId: createCommissionRule
+      summary: 创建平台或村庄佣金规则（需 finance:commission:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommissionRuleCreateRequest"
+      responses:
+        "200":
+          description: 已创建佣金规则；不包含任何默认比例
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionRuleResponse"
+
+  /admin/commission-rules/{ruleCode}/versions:
+    post:
+      operationId: createCommissionRuleVersion
+      summary: 创建佣金规则草稿版本（需 finance:commission:manage）
+      parameters:
+        - name: ruleCode
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommissionRuleVersionCreateRequest"
+      responses:
+        "200":
+          description: 草稿版本；激活前不影响新订单快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionRuleVersionResponse"
+
+  /admin/commission-rules/{ruleCode}/versions/{versionNo}/activate:
+    post:
+      operationId: activateCommissionRuleVersion
+      summary: 激活佣金规则版本（需 finance:commission:manage；历史订单不重算）
+      parameters:
+        - name: ruleCode
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionNo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: 激活后的版本；旧版本标记为 RETIRED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionRuleVersionResponse"
+
+  /admin/commission-accruals/{orderNo}:
+    get:
+      operationId: getCommissionAccrual
+      summary: 查询订单佣金计提（需 finance:commission:read 与村庄范围）
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 订单佣金计提；未配置比例为 RATE_UNCONFIGURED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionAccrualResponse"
+
+  /admin/commission-accruals/{orderNo}/adjustments:
+    get:
+      operationId: listCommissionAdjustments
+      summary: 查询订单佣金退款追加调整（需 finance:commission:read 与村庄范围）
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 不覆盖原计提的追加调整列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionAdjustmentListResponse"
+
+  /admin/commission-accruals/adjustments/{adjustmentNo}/confirm:
+    post:
+      operationId: confirmCommissionAdjustment
+      summary: 人工确认退款佣金调整（需 finance:commission:adjust 与村庄范围）
+      parameters:
+        - name: adjustmentNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommissionAdjustmentConfirmRequest"
+      responses:
+        "200":
+          description: 已确认调整；重复确认幂等返回，累计基数不得超原成交基数
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionAdjustmentConfirmResponse"
+
 components:
   parameters:
     ProductId:
@@ -2379,13 +2507,6 @@ components:
       required: true
       schema:
         type: string
-    IdempotencyKey:
-      name: Idempotency-Key
-      in: header
-      required: true
-      schema:
-        type: string
-        maxLength: 100
   schemas:
     ApiResponse:
       type: object
@@ -4923,6 +5044,256 @@ components:
         resolution:
           type: string
           maxLength: 500
+    CommissionRuleCreateRequest:
+      type: object
+      required: [ruleCode, ruleName, scopeType]
+      properties:
+        ruleCode:
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]{0,63}$"
+        ruleName:
+          type: string
+          maxLength: 150
+        scopeType:
+          type: string
+          enum: [PLATFORM, VILLAGE]
+        scopeId:
+          type: [integer, "null"]
+          format: int64
+          description: scopeType=VILLAGE 时必填；PLATFORM 时忽略
+    CommissionRuleVersionCreateRequest:
+      type: object
+      required: [rate, effectiveFrom, reason]
+      properties:
+        rate:
+          type: number
+          minimum: 0
+          maximum: 1
+          multipleOf: 0.00000001
+        effectiveFrom:
+          type: string
+          format: date-time
+        effectiveTo:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: string
+          maxLength: 500
+    CommissionRule:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        ruleCode:
+          type: string
+        ruleName:
+          type: string
+        scopeType:
+          type: string
+          enum: [PLATFORM, VILLAGE]
+        scopeId:
+          type: integer
+          format: int64
+        status:
+          type: string
+        createdBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+    CommissionRuleVersion:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        ruleId:
+          type: integer
+          format: int64
+        versionNo:
+          type: integer
+        rate:
+          type: number
+        status:
+          type: string
+          enum: [DRAFT, ACTIVE, RETIRED]
+        effectiveFrom:
+          type: string
+          format: date-time
+        effectiveTo:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: string
+        createdBy:
+          type: integer
+          format: int64
+        activatedBy:
+          type: [integer, "null"]
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        activatedAt:
+          type: [string, "null"]
+          format: date-time
+    CommissionRuleView:
+      type: object
+      properties:
+        rule:
+          $ref: "#/components/schemas/CommissionRule"
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommissionRuleVersion"
+    CommissionRuleResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CommissionRule"
+    CommissionRuleVersionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CommissionRuleVersion"
+    CommissionRuleListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/CommissionRuleView"
+    CommissionAccrual:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        accrualNo:
+          type: string
+        orderNo:
+          type: string
+        villageId:
+          type: integer
+          format: int64
+        ruleVersionId:
+          type: [integer, "null"]
+          format: int64
+        commissionRate:
+          type: [number, "null"]
+        productWechatAmount:
+          type: number
+        productVirtualAmount:
+          type: number
+        commissionBase:
+          type: number
+          description: 商品微信金额与商品虚拟币金额之和，不含运费
+        accruedAmount:
+          type: [number, "null"]
+        status:
+          type: string
+          enum: [CALCULATED, RATE_UNCONFIGURED]
+        roundingStatus:
+          type: string
+          const: UNROUNDED
+        settlementStatus:
+          type: string
+          const: NOT_SETTLED
+        createdAt:
+          type: string
+          format: date-time
+    CommissionAccrualResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CommissionAccrual"
+    CommissionAdjustment:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        adjustmentNo:
+          type: string
+        accrualId:
+          type: integer
+          format: int64
+        orderNo:
+          type: string
+        refundNo:
+          type: string
+        adjustmentType:
+          type: string
+          const: REFUND
+        refundAmount:
+          type: number
+        baseReduction:
+          type: [number, "null"]
+        adjustmentAmount:
+          type: [number, "null"]
+        reason:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [PENDING_CONFIRMATION, CONFIRMED]
+        confirmedBy:
+          type: [integer, "null"]
+          format: int64
+        confirmReason:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        confirmedAt:
+          type: [string, "null"]
+          format: date-time
+    CommissionAdjustmentListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/CommissionAdjustment"
+    CommissionAdjustmentConfirmRequest:
+      type: object
+      required: [baseReduction, adjustmentAmount, reason]
+      properties:
+        baseReduction:
+          type: number
+          minimum: 0
+          description: 人工确认的佣金基数减少额，最多两位小数
+        adjustmentAmount:
+          type: number
+          description: 人工确认的佣金调整额，最多十位小数；正负方向由财务确认
+        reason:
+          type: string
+          maxLength: 500
+    CommissionAdjustmentConfirmResult:
+      type: object
+      properties:
+        adjustment:
+          $ref: "#/components/schemas/CommissionAdjustment"
+        replayed:
+          type: boolean
+    CommissionAdjustmentConfirmResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CommissionAdjustmentConfirmResult"
 
 
 

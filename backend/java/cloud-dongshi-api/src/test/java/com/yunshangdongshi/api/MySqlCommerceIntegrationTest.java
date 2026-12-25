@@ -2,6 +2,12 @@ package com.yunshangdongshi.api;
 
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.finance.application.CommissionAdjustmentService;
+import com.yunshangdongshi.finance.application.CommissionRuleService;
+import com.yunshangdongshi.finance.domain.CommissionAccrualRecord;
+import com.yunshangdongshi.finance.domain.CommissionAdjustmentRecord;
+import com.yunshangdongshi.finance.domain.CommissionRuleRecord;
+import com.yunshangdongshi.finance.domain.CommissionRuleVersionRecord;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderContact;
@@ -104,6 +110,12 @@ class MySqlCommerceIntegrationTest {
     private TeacherWalletMigrationService teacherWalletMigrationService;
 
     @Autowired
+    private CommissionRuleService commissionRuleService;
+
+    @Autowired
+    private CommissionAdjustmentService commissionAdjustmentService;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     private long adminId;
@@ -178,6 +190,98 @@ class MySqlCommerceIntegrationTest {
         assertEquals("REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
         assertAmount("26.00", orderService.get(order.getOrderNo()).getRefundedAmount());
         assertEquals(2, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+    }
+
+    @Test
+    void commissionRuleAccrualAndRefundAdjustmentWorkOnMysql() {
+        CommissionRuleRecord rule = commissionRuleService.createRule(
+                adminId,
+                new CommissionRuleService.RuleCreateRequest(
+                        "MYSQL_COMMISSION_ONE",
+                        "MySQL 佣金规则",
+                        "VILLAGE",
+                        villageOne
+                )
+        );
+        CommissionRuleVersionRecord version =
+                commissionRuleService.createVersion(
+                        adminId,
+                        rule.ruleCode(),
+                        new CommissionRuleService.VersionCreateRequest(
+                                new BigDecimal("0.125"),
+                                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1),
+                                null,
+                                "MySQL 比例"
+                        )
+                );
+        commissionRuleService.activateVersion(
+                adminId, rule.ruleCode(), version.versionNo()
+        );
+
+        OrderRecord order = createPaidOrder(
+                2,
+                "mysql-commission-order",
+                "mysql-commission-payment"
+        );
+        OrderRecord snapshot = orderService.get(order.getOrderNo());
+        assertEquals(
+                version.id(),
+                snapshot.getCommissionRuleVersionId()
+        );
+        assertAmount("0.125", snapshot.getCommissionRate());
+        CommissionAccrualRecord accrual =
+                commissionAdjustmentService.accrual(
+                        adminId, order.getOrderNo()
+                );
+        assertEquals("CALCULATED", accrual.status());
+        assertAmount("20.00", accrual.commissionBase());
+        assertAmount("20.00", accrual.productWechatAmount());
+        assertAmount("0.00", accrual.productVirtualAmount());
+        assertAmount("2.50", accrual.accruedAmount());
+        assertEquals("UNROUNDED", accrual.roundingStatus());
+        assertEquals("NOT_SETTLED", accrual.settlementStatus());
+
+        paymentService.refund(
+                order.getOrderNo(),
+                new BigDecimal("5.00"),
+                "mysql-commission-refund"
+        );
+        CommissionAdjustmentRecord pending =
+                commissionAdjustmentService.adjustments(
+                        adminId, order.getOrderNo()
+                ).stream().findFirst().orElseThrow();
+        assertEquals("PENDING_CONFIRMATION", pending.status());
+        assertAmount("5.00", pending.refundAmount());
+        assertNull(pending.baseReduction());
+        assertNull(pending.adjustmentAmount());
+
+        var confirmed = commissionAdjustmentService.confirm(
+                adminId,
+                pending.adjustmentNo(),
+                new CommissionAdjustmentService.ConfirmRequest(
+                        new BigDecimal("4.00"),
+                        new BigDecimal("0.5000000000"),
+                        "MySQL 人工确认退款调整"
+                )
+        );
+        assertFalse(confirmed.replayed());
+        assertEquals("CONFIRMED", confirmed.adjustment().status());
+        assertAmount("4.00", confirmed.adjustment().baseReduction());
+        assertAmount("0.50", confirmed.adjustment().adjustmentAmount());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM commission_adjustment "
+                        + "WHERE adjustment_no = ? AND status = 'CONFIRMED'",
+                pending.adjustmentNo()
+        ));
+        assertTrue(commissionAdjustmentService.confirm(
+                adminId,
+                pending.adjustmentNo(),
+                new CommissionAdjustmentService.ConfirmRequest(
+                        new BigDecimal("4.00"),
+                        new BigDecimal("0.5000000000"),
+                        "MySQL 人工确认退款调整"
+                )
+        ).replayed());
     }
 
     @Test
@@ -616,6 +720,10 @@ class MySqlCommerceIntegrationTest {
     }
 
     private void cleanBusinessTables() {
+        jdbcTemplate.update("DELETE FROM commission_adjustment");
+        jdbcTemplate.update("DELETE FROM commission_accrual");
+        jdbcTemplate.update("DELETE FROM commission_rule_version");
+        jdbcTemplate.update("DELETE FROM commission_rule");
         jdbcTemplate.update("DELETE FROM teacher_wallet_exception");
         jdbcTemplate.update("DELETE FROM teacher_wallet_correction");
         jdbcTemplate.update("DELETE FROM teacher_wallet_transfer");

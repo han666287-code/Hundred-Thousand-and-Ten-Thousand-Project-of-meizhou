@@ -35,6 +35,7 @@ public class OrderService {
     private final ProductService productService;
     private final InventoryService inventoryService;
     private final FreightPolicy freightPolicy;
+    private final CommissionPolicy commissionPolicy;
     private final OrderContactResolver contactResolver;
     private final PermissionService permissionService;
     private final TransactionRetryExecutor transactionRetryExecutor;
@@ -46,6 +47,7 @@ public class OrderService {
             ProductService productService,
             InventoryService inventoryService,
             FreightPolicy freightPolicy,
+            CommissionPolicy commissionPolicy,
             OrderContactResolver contactResolver,
             PermissionService permissionService,
             TransactionRetryExecutor transactionRetryExecutor
@@ -56,6 +58,7 @@ public class OrderService {
         this.productService = productService;
         this.inventoryService = inventoryService;
         this.freightPolicy = freightPolicy;
+        this.commissionPolicy = commissionPolicy;
         this.contactResolver = contactResolver;
         this.permissionService = permissionService;
         this.transactionRetryExecutor = transactionRetryExecutor;
@@ -132,6 +135,12 @@ public class OrderService {
         order.setTotalAmount(total);
         order.setFreightAmount(quote.freightAmount());
         order.setFreightRuleVersion(quote.ruleVersion());
+        CommissionPolicy.CommissionSnapshot commission =
+                commissionPolicy.resolve(villageId);
+        if (commission != null) {
+            order.setCommissionRuleVersionId(commission.ruleVersionId());
+            order.setCommissionRate(commission.rate());
+        }
         order.setPayAmount(total.add(quote.freightAmount()));
         OrderContact deliveryContact = resolvedContact.contact();
         order.setReceiverName(deliveryContact.receiverName());

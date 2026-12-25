@@ -3,6 +3,7 @@ package com.yunshangdongshi.payment.application;
 import com.yunshangdongshi.audit.application.AuditService;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
+import com.yunshangdongshi.order.application.CommissionEventPort;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.payment.domain.PaymentPlanRecord;
@@ -25,6 +26,7 @@ public class PaymentRecoveryService {
     private final OrderService orderService;
     private final PermissionService permissionService;
     private final AuditService auditService;
+    private final CommissionEventPort commissionEventPort;
     private final TransactionTemplate transactionTemplate;
     private final int timeoutMinutes;
 
@@ -34,6 +36,7 @@ public class PaymentRecoveryService {
             OrderService orderService,
             PermissionService permissionService,
             AuditService auditService,
+            CommissionEventPort commissionEventPort,
             PlatformTransactionManager transactionManager,
             @Value("${app.payment.timeout-minutes:15}") int timeoutMinutes
     ) {
@@ -42,6 +45,7 @@ public class PaymentRecoveryService {
         this.orderService = orderService;
         this.permissionService = permissionService;
         this.auditService = auditService;
+        this.commissionEventPort = commissionEventPort;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.timeoutMinutes = timeoutMinutes;
     }
@@ -181,7 +185,12 @@ public class PaymentRecoveryService {
                 );
             }
             if (mapper.markPlanPaid(paymentPlanNo) == 1) {
-                if (orderService.markPaid(plan.orderNo(), queryResult.amount())) {
+                if (orderService.markPaid(plan.orderNo(), plan.amount())) {
+                    commissionEventPort.accruePaidOrder(
+                            plan.orderNo(),
+                            plan.wechatAmount(),
+                            plan.virtualCurrencyAmount()
+                    );
                     return new RecoveryResult(
                             paymentPlanNo, RecoveryState.RECOVERED, "渠道已成功，已恢复支付状态"
                     );

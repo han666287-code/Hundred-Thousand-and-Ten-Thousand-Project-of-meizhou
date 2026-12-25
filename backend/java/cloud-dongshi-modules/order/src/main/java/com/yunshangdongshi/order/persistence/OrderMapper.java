@@ -11,13 +11,14 @@ import java.util.List;
 public interface OrderMapper {
     @Insert("""
             INSERT INTO sales_order(
-                order_no, user_id, village_id, total_amount, freight_amount, freight_rule_version, pay_amount,
+                order_no, user_id, village_id, total_amount, freight_amount, freight_rule_version,
+                commission_rule_version_id, commission_rate, pay_amount,
                 order_status, payment_status, delivery_status, receiver_name, receiver_mobile,
                 receiver_province, receiver_city, receiver_district, receiver_address,
                 buyer_remark, idempotency_key
             ) VALUES (
                 #{orderNo}, #{userId}, #{villageId}, #{totalAmount}, #{freightAmount},
-                #{freightRuleVersion}, #{payAmount},
+                #{freightRuleVersion}, #{commissionRuleVersionId}, #{commissionRate}, #{payAmount},
                 'PENDING_PAYMENT', 'UNPAID', 'NOT_SHIPPED', #{receiverName}, #{receiverMobile},
                 #{receiverProvince}, #{receiverCity}, #{receiverDistrict}, #{receiverAddress},
                 #{buyerRemark}, #{idempotencyKey}
@@ -60,7 +61,7 @@ public interface OrderMapper {
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
-                   freight_rule_version,
+                   freight_rule_version, commission_rule_version_id, commission_rate,
                    paid_amount, refunded_amount, order_status, payment_status, delivery_status,
                    receiver_name, receiver_mobile, receiver_province, receiver_city,
                    receiver_district, receiver_address, buyer_remark
@@ -70,7 +71,7 @@ public interface OrderMapper {
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
-                   freight_rule_version,
+                   freight_rule_version, commission_rule_version_id, commission_rate,
                    paid_amount, refunded_amount, order_status, payment_status, delivery_status,
                    receiver_name, receiver_mobile, receiver_province, receiver_city,
                    receiver_district, receiver_address, buyer_remark
@@ -81,7 +82,7 @@ public interface OrderMapper {
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
-                   freight_rule_version,
+                   freight_rule_version, commission_rule_version_id, commission_rate,
                    paid_amount, refunded_amount, order_status, payment_status, delivery_status,
                    receiver_name, receiver_mobile, receiver_province, receiver_city,
                    receiver_district, receiver_address, buyer_remark
@@ -102,7 +103,7 @@ public interface OrderMapper {
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
-                   freight_rule_version,
+                   freight_rule_version, commission_rule_version_id, commission_rate,
                    paid_amount, refunded_amount, order_status, payment_status, delivery_status,
                    receiver_name, receiver_mobile, receiver_province, receiver_city,
                    receiver_district, receiver_address, buyer_remark
