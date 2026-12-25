@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import httpClient from '../services/http-client'
+import { useVillageContext } from '../composables/useVillageContext'
 
 interface TrackingView {
   status: string
@@ -46,7 +47,7 @@ interface LogisticsConfigStatus {
   urgeIntervalMinutes: number | null
 }
 
-const villageId = ref(1)
+const { villageId } = useVillageContext()
 const orderNo = ref('ORD-DEMO-20261224')
 const packages = ref<PackageView[]>([])
 const exceptions = ref<LogisticsException[]>([])
@@ -203,6 +204,10 @@ async function handleUrge(row: LogisticsUrge) {
     }
   }
 }
+
+watch(villageId, () => {
+  void Promise.all([loadConfigStatus(), loadExceptions(), loadUrges()])
+})
 
 onMounted(async () => {
   await Promise.all([loadConfigStatus(), loadPackages(), loadExceptions(), loadUrges()])

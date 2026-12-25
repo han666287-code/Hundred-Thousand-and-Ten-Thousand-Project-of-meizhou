@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import httpClient from '../services/http-client'
+import { useVillageContext } from '../composables/useVillageContext'
 
 interface InventoryStock {
   id: number
@@ -24,7 +25,7 @@ interface InventoryWarning {
   warningType: 'LOW_STOCK' | 'SOLD_OUT'
 }
 
-const villageId = ref(1)
+const { villageId } = useVillageContext()
 const stocks = ref<InventoryStock[]>([])
 const warnings = ref<InventoryWarning[]>([])
 const loading = ref(false)
@@ -85,6 +86,7 @@ async function adjust() {
   }
 }
 
+watch(villageId, load)
 onMounted(load)
 </script>
 

@@ -1,9 +1,28 @@
 <script setup lang="ts">
 import ManagementShell from './ManagementShell.vue'
+import { useSessionStore } from '../../stores/session'
+
+const session = useSessionStore()
 </script>
 
 <template>
   <ManagementShell title="村级管理工作台">
+    <template #context>
+      <el-select
+        v-if="session.accessibleVillages.length"
+        :model-value="session.activeVillageId"
+        class="village-select"
+        aria-label="切换当前村庄"
+        @update:model-value="session.setActiveVillageId"
+      >
+        <el-option
+          v-for="village in session.accessibleVillages"
+          :key="village.id"
+          :label="village.villageName"
+          :value="village.id"
+        />
+      </el-select>
+    </template>
     <el-menu-item index="/village">工作台</el-menu-item>
     <el-menu-item index="/village/products">商品管理</el-menu-item>
     <el-menu-item index="/village/reviews">评价管理</el-menu-item>
@@ -13,5 +32,11 @@ import ManagementShell from './ManagementShell.vue'
     <el-menu-item index="/village/aftersales">售后管理</el-menu-item>
   </ManagementShell>
 </template>
+
+<style scoped>
+.village-select {
+  width: 100%;
+}
+</style>
 
 

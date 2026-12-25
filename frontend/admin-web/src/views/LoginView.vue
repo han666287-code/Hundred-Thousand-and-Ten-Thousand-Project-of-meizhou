@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session'
 
@@ -9,12 +9,26 @@ const form = reactive({ username: '', password: '' })
 const loading = ref(false)
 const errorMessage = ref('')
 
+onMounted(async () => {
+  if (!session.authenticated) return
+  try {
+    if (!session.permissions.length) {
+      await session.loadPermissions()
+    }
+    if (session.defaultWorkspacePath !== '/login') {
+      await router.replace(session.defaultWorkspacePath)
+    }
+  } catch {
+    session.clear()
+  }
+})
+
 async function submit() {
   loading.value = true
   errorMessage.value = ''
   try {
     await session.login(form.username, form.password)
-    await router.replace('/platform')
+    await router.replace(session.defaultWorkspacePath)
   } catch {
     errorMessage.value = '用户名、密码或网络连接存在问题'
   } finally {

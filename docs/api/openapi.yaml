@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.27.0
+  version: 0.28.0
   description: >-
     P1 至 P4 已实现业务接口契约。接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -2679,6 +2679,105 @@ paths:
               schema:
                 type: string
                 format: binary
+
+  /villages:
+    get:
+      operationId: listAccessibleVillages
+      summary: 查询当前用户数据范围内的村庄（需 village:read）
+      parameters:
+        - name: organizationId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 按平台、组织或村庄 Data Scope 过滤后的村庄列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VillageDataListResponse"
+    post:
+      operationId: createVillage
+      summary: 新建村庄（需 village:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VillageCreateRequest"
+      responses:
+        "200":
+          description: 新建村庄，初始状态为 PENDING_REVIEW
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VillageDataResponse"
+
+  /villages/{villageId}/status:
+    patch:
+      operationId: changeVillageStatus
+      summary: 变更村庄状态（需 village:manage；启用前要求营业执照审核通过）
+      parameters:
+        - name: villageId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VillageStatusRequest"
+      responses:
+        "200":
+          description: 状态已更新并写入审计
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+
+  /admin/organizations:
+    get:
+      operationId: listAccessibleOrganizations
+      summary: 查询当前用户可访问的组织（需 organization:read）
+      responses:
+        "200":
+          description: 按 Data Scope 过滤后的组织列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationListResponse"
+
+  /admin/users:
+    get:
+      operationId: searchActiveUsers
+      summary: 检索可任命为负责人的有效账号（需 user:read 与平台范围）
+      parameters:
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: 仅返回用户编号、昵称和状态，不返回手机号等敏感信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDirectoryListResponse"
 
   /admin/villages/{villageId}/operations-dashboard:
     get:
@@ -6205,6 +6304,104 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/VillageOperationsDashboardView"
+    VillageDataResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/VillageOperationVillage"
+    VillageDataListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/VillageOperationVillage"
+    VillageCreateRequest:
+      type: object
+      required: [villageCode, villageName, organizationId]
+      properties:
+        villageCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+        villageName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        organizationId:
+          type: integer
+          format: int64
+        province:
+          type: [string, "null"]
+          maxLength: 50
+        city:
+          type: [string, "null"]
+          maxLength: 50
+        district:
+          type: [string, "null"]
+          maxLength: 50
+        town:
+          type: [string, "null"]
+          maxLength: 100
+    VillageStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [PENDING_REVIEW, ENABLED, DISABLED]
+    OrganizationView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        organizationCode:
+          type: string
+        organizationName:
+          type: string
+        organizationType:
+          type: string
+        parentId:
+          type: [integer, "null"]
+          format: int64
+        status:
+          type: string
+    OrganizationListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/OrganizationView"
+    UserDirectoryOption:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        userNo:
+          type: string
+        nickname:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE]
+    UserDirectoryListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/UserDirectoryOption"
 
 
 

@@ -21,6 +21,10 @@ const router = createRouter({
           props: { title: '平台管理工作台' },
         },
         {
+          path: 'organizations',
+          component: () => import('../../views/OrganizationAdminView.vue'),
+        },
+        {
           path: 'products',
           component: () => import('../../views/ProductAdminView.vue'),
         },
@@ -137,6 +141,16 @@ router.beforeEach(async (to) => {
     } catch {
       session.clear()
       return { name: 'login' }
+    }
+  }
+  if (
+    session.permissions.includes('village:read')
+    && !session.accessibleVillages.length
+  ) {
+    try {
+      await session.loadAccessibleVillages()
+    } catch {
+      session.accessibleVillages = []
     }
   }
   const permission = to.meta.permission as string | undefined

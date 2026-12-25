@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import httpClient from '../services/http-client'
+import { useVillageContext } from '../composables/useVillageContext'
 
 interface ProductReview {
   id: number
@@ -18,7 +19,7 @@ interface ProductReview {
   createdAt: string
 }
 
-const villageId = ref(1)
+const { villageId } = useVillageContext()
 const status = ref('PENDING_REVIEW')
 const reviews = ref<ProductReview[]>([])
 const loading = ref(false)
@@ -64,6 +65,7 @@ async function moderate(review: ProductReview, decision: 'APPROVE' | 'REJECT') {
   }
 }
 
+watch(villageId, load)
 onMounted(load)
 </script>
 

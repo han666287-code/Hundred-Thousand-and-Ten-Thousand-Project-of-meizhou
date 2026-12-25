@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import httpClient from '../services/http-client'
-import { useSessionStore } from '../stores/session'
+import { useVillageContext } from '../composables/useVillageContext'
 
 interface Product {
   id: number
@@ -30,8 +30,7 @@ interface Qualification {
 }
 
 const route = useRoute()
-const session = useSessionStore()
-const villageId = ref(1)
+const { session, villageId } = useVillageContext()
 const statusFilter = ref('')
 const products = ref<Product[]>([])
 const loading = ref(false)
@@ -190,6 +189,7 @@ function formatUtc(value: string | null) {
   return date ? date.toLocaleString('zh-CN', { hour12: false }) : '-'
 }
 
+watch(villageId, load)
 onMounted(load)
 </script>
 

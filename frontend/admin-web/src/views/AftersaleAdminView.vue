@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import httpClient from '../services/http-client'
+import { useVillageContext } from '../composables/useVillageContext'
 import {
   beginIdempotency,
   completeIdempotency,
@@ -55,7 +56,7 @@ interface Aftersale {
   actions: Action[]
 }
 
-const villageId = ref(1)
+const { villageId } = useVillageContext()
 const status = ref('')
 const records = ref<Aftersale[]>([])
 const loading = ref(false)
@@ -255,6 +256,7 @@ function formatUtc(value: string | null) {
   return new Date(`${value}Z`).toLocaleString('zh-CN', { hour12: false })
 }
 
+watch(villageId, load)
 onMounted(load)
 </script>
 

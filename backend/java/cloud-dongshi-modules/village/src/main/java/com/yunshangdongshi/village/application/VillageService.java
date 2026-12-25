@@ -28,8 +28,19 @@ public class VillageService {
     }
 
     public List<VillageRecord> list(long userId, Long organizationId) {
-        permissionService.requireAccess(userId, "village:read", organizationId, null, null);
-        return mapper.selectByOrganization(organizationId);
+        if (!permissionService.permissionCodes(userId)
+                .contains("village:read")) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        return mapper.selectByOrganization(organizationId).stream()
+                .filter(village -> permissionService.canAccess(
+                        userId,
+                        "village:read",
+                        village.getOrganizationId(),
+                        village.getId(),
+                        null
+                ))
+                .toList();
     }
 
     @Transactional
