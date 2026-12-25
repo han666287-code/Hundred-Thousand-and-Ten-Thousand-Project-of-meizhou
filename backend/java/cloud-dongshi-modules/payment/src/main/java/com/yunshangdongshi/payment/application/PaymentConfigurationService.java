@@ -22,7 +22,7 @@ public class PaymentConfigurationService {
     }
 
     public PaymentConfigStatus status(long operatorUserId) {
-        permissionService.requireAccess(operatorUserId, "payment:manage", null, null, null);
+        permissionService.requireAccess(operatorUserId, "payment:read", null, null, null);
         boolean sandbox = "sandbox".equals(provider);
         return new PaymentConfigStatus(
                 provider,

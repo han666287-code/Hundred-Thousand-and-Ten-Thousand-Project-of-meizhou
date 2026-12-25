@@ -25,6 +25,7 @@ import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentGateway;
 import com.yunshangdongshi.payment.application.PaymentMerchantService;
 import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
+import com.yunshangdongshi.payment.application.PaymentReconciliationService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
 import com.yunshangdongshi.payment.application.PaymentRefundService;
 import com.yunshangdongshi.payment.application.RefundAllocationService;
@@ -143,6 +144,9 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private PaymentRecoveryService paymentRecoveryService;
+
+    @Autowired
+    private PaymentReconciliationService paymentReconciliationService;
 
     @Autowired
     private AftersaleService aftersaleService;
@@ -1751,9 +1755,11 @@ class CommerceFlowIntegrationTest {
         ));
 
         BusinessException recoverDenied = assertThrows(BusinessException.class,
-                () -> paymentRecoveryService.verifyExpiredPayments(buyerId, 100));
+                () -> paymentRecoveryService.verifyExpiredPayments(buyerId, 100, "越权核实"));
         assertEquals(ErrorCode.FORBIDDEN, recoverDenied.errorCode());
-        var summary = paymentRecoveryService.verifyExpiredPayments(adminId, 100);
+        var summary = paymentRecoveryService.verifyExpiredPayments(
+                adminId, 100, "核实超时支付"
+        );
         assertEquals(1, summary.checked());
         assertEquals(1, summary.pending());
     }
@@ -1774,7 +1780,8 @@ class CommerceFlowIntegrationTest {
                         villageOne,
                         "vault://payment/dongshi/wechat-v1",
                         "v1",
-                        null
+                        null,
+                        "登记首个商户草稿"
                 )
         );
         assertEquals("DRAFT", first.status());
@@ -1794,7 +1801,8 @@ class CommerceFlowIntegrationTest {
                         villageOne,
                         "vault://payment/dongshi/wechat-v2",
                         "v2",
-                        null
+                        null,
+                        "登记第二个商户草稿"
                 )
         );
         assertEquals(2, second.version());
@@ -1809,7 +1817,8 @@ class CommerceFlowIntegrationTest {
                         new PaymentMerchantService.MerchantCommand(
                                 "WECHAT", "SERVICE_PROVIDER", "SP-001", null,
                                 " ", "wx-app-001", "东石村经营主体",
-                                "VILLAGE", villageOne, "vault://ref", "v1", null
+                                "VILLAGE", villageOne, "vault://ref", "v1", null,
+                                "无效商户草稿测试"
                         )
                 ));
         assertEquals(ErrorCode.BAD_REQUEST, missingSubMerchant.errorCode());
@@ -1864,6 +1873,105 @@ class CommerceFlowIntegrationTest {
                 () -> paymentConfigurationService.status(buyerId));
         assertEquals(ErrorCode.FORBIDDEN, denied.errorCode());
     }
+
+    @Test
+    void paymentPermissionsAreSeparatedAndSensitiveActionsAreAudited() {
+        OrderRecord order = createPaidOrder(1, "order-payment-permission", "pay-payment-permission");
+        long technicalUserId = insertUser("USR-PAYMENT-TECH");
+        grantPlatformPermissions(
+                technicalUserId,
+                "PAYMENT_TECH_ROLE",
+                "payment:read",
+                "payment:config:manage"
+        );
+
+        var merchant = paymentMerchantService.registerDraft(
+                technicalUserId,
+                new PaymentMerchantService.MerchantCommand(
+                        "WECHAT",
+                        "SERVICE_PROVIDER",
+                        "SP-TECH",
+                        "MCH-TECH",
+                        "SUB-TECH",
+                        "wx-technical-app",
+                        "东石村技术维护主体",
+                        "VILLAGE",
+                        villageOne,
+                        "vault://payment/technical-draft",
+                        "v1",
+                        null,
+                        "技术维护登记商户草稿"
+                )
+        );
+        assertEquals("DRAFT", merchant.status());
+        assertEquals(1, count(
+                """
+                SELECT COUNT(*) FROM audit_event
+                WHERE operator_user_id = ? AND action_code = 'REGISTER_MERCHANT_DRAFT'
+                  AND object_id = ? AND reason = '技术维护登记商户草稿'
+                """,
+                technicalUserId,
+                merchant.merchantConfigNo()
+        ));
+        assertEquals("sandbox", paymentConfigurationService.status(technicalUserId).provider());
+
+        jdbcTemplate.update("""
+                INSERT INTO payment_exception(
+                    exception_no, order_no, exception_type, payload, status
+                ) VALUES (
+                    'PEX-PERMISSION-TEST', ?, 'LATE_PAYMENT_SUCCESS',
+                    '渠道成功但订单状态需人工核对', 'OPEN'
+                )
+                """, order.getOrderNo());
+        assertEquals(1, paymentRecoveryService.listExceptions(
+                technicalUserId, "OPEN", 50
+        ).size());
+
+        BusinessException recoveryDenied = assertThrows(BusinessException.class,
+                () -> paymentRecoveryService.verifyExpiredPayments(
+                        technicalUserId, 100, "技术维护越权核实"
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, recoveryDenied.errorCode());
+        BusinessException resolveDenied = assertThrows(BusinessException.class,
+                () -> paymentRecoveryService.resolveException(
+                        technicalUserId, "PEX-PERMISSION-TEST", "技术维护越权处置"
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, resolveDenied.errorCode());
+
+        var overview = paymentReconciliationService.overview(technicalUserId);
+        assertEquals(1, overview.paymentPlanTotal());
+        assertEquals(1, overview.paymentPaidCount());
+        assertAmount("16.00", overview.paidWechatAmount());
+        assertFalse(overview.formalReconciliationEnabled());
+        assertEquals("TASK-P4-005", overview.nextTask());
+        assertEquals(1, overview.exceptionOpenCount());
+
+        var summary = paymentRecoveryService.verifyExpiredPayments(
+                adminId, 100, "资金操作人员核实超时支付"
+        );
+        assertEquals(0, summary.checked());
+        paymentRecoveryService.resolveException(
+                adminId, "PEX-PERMISSION-TEST", "资金操作人员核对完成"
+        );
+        assertEquals(1, count(
+                """
+                SELECT COUNT(*) FROM audit_event
+                WHERE operator_user_id = ? AND action_code = 'VERIFY_EXPIRED_PAYMENTS'
+                  AND reason = '资金操作人员核实超时支付'
+                """,
+                adminId
+        ));
+        assertEquals(1, count(
+                """
+                SELECT COUNT(*) FROM audit_event
+                WHERE operator_user_id = ? AND action_code = 'RESOLVE_PAYMENT_EXCEPTION'
+                  AND object_id = 'PEX-PERMISSION-TEST'
+                  AND reason = '资金操作人员核对完成'
+                """,
+                adminId
+        ));
+    }
+
     @Test
     void productDictionaryManagesCategoriesTagsAndSensitiveWords() {
         ProductCategoryRecord category = productDictionaryService.createCategory(
@@ -2494,6 +2602,35 @@ class CommerceFlowIntegrationTest {
                 INSERT INTO org_role_permission(role_id, permission_id)
                 SELECT ?, id FROM org_permission
                 """, roleId);
+        jdbcTemplate.update("""
+                INSERT INTO org_user_role(user_id, role_id, granted_by, effective_from, status)
+                VALUES (?, ?, ?, ?, 'ACTIVE')
+                """, userId, roleId, userId, effectiveFrom());
+        jdbcTemplate.update("""
+                INSERT INTO org_data_scope(
+                    subject_type, subject_id, scope_type, permission_code, effect, effective_from
+                ) VALUES ('USER', ?, 'PLATFORM', NULL, 'ALLOW', ?)
+                """, userId, effectiveFrom());
+    }
+
+    private void grantPlatformPermissions(
+            long userId,
+            String roleCode,
+            String... permissionCodes
+    ) {
+        jdbcTemplate.update("""
+                INSERT INTO org_role(role_code, role_name, status)
+                VALUES (?, ?, 'ACTIVE')
+                """, roleCode, roleCode);
+        Long roleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM org_role WHERE role_code = ?", Long.class, roleCode
+        );
+        for (String permissionCode : permissionCodes) {
+            jdbcTemplate.update("""
+                    INSERT INTO org_role_permission(role_id, permission_id)
+                    SELECT ?, id FROM org_permission WHERE permission_code = ?
+                    """, roleId, permissionCode);
+        }
         jdbcTemplate.update("""
                 INSERT INTO org_user_role(user_id, role_id, granted_by, effective_from, status)
                 VALUES (?, ?, ?, ?, 'ACTIVE')

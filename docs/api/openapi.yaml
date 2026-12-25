@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.20.0
+  version: 0.21.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -833,16 +833,13 @@ paths:
   /admin/payments/recovery/expired:
     post:
       operationId: recoverExpiredPayments
-      summary: 主动核实超时支付并关单或恢复支付状态（需 payment:manage）
-      parameters:
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            default: 100
-            minimum: 1
-            maximum: 200
+      summary: 主动核实超时支付并关单或恢复支付状态（需 payment:fund:operate）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentRecoveryRequest"
       responses:
         "200":
           description: 核实结果汇总
@@ -854,7 +851,7 @@ paths:
   /admin/payments/exceptions:
     get:
       operationId: listPaymentExceptions
-      summary: 查询支付异常队列（需 payment:manage）
+      summary: 查询支付异常队列（需 payment:read）
       parameters:
         - name: status
           in: query
@@ -880,7 +877,7 @@ paths:
   /admin/payments/exceptions/{exceptionNo}/resolve:
     post:
       operationId: resolvePaymentException
-      summary: 人工处理支付异常（需 payment:manage）
+      summary: 人工处理支付异常（需 payment:fund:operate）
       parameters:
         - name: exceptionNo
           in: path
@@ -1086,7 +1083,7 @@ paths:
   /admin/payments/config-status:
     get:
       operationId: getPaymentConfigStatus
-      summary: 查询支付配置只读状态（需 payment:manage）
+      summary: 查询支付配置只读状态（需 payment:read）
       responses:
         "200":
           description: 支付配置只读状态
@@ -1098,7 +1095,7 @@ paths:
   /admin/payments/merchants:
     get:
       operationId: listPaymentMerchants
-      summary: 查询支付商户元数据（需 payment:manage）
+      summary: 查询支付商户元数据（需 payment:read）
       parameters:
         - name: villageId
           in: query
@@ -1115,7 +1112,7 @@ paths:
                 $ref: "#/components/schemas/PaymentMerchantListResponse"
     post:
       operationId: registerPaymentMerchantDraft
-      summary: 登记村庄微信服务商模式商户元数据草稿（不激活真实支付）
+      summary: 登记商户元数据草稿并要求记录原因（需 payment:config:manage，不激活真实支付）
       requestBody:
         required: true
         content:
@@ -1133,7 +1130,7 @@ paths:
   /admin/payments/plans/{paymentPlanNo}:
     get:
       operationId: getPaymentPlanForAdmin
-      summary: 管理端查询支付计划及构成（需 payment:manage 与数据范围）
+      summary: 管理端查询支付计划及构成（需 payment:read 与数据范围）
       parameters:
         - name: paymentPlanNo
           in: path
@@ -1151,7 +1148,7 @@ paths:
   /admin/payments/refunds/{orderNo}:
     get:
       operationId: listAdminRefunds
-      summary: 管理端查询订单退款构成与渠道状态（需 payment:manage）
+      summary: 管理端查询订单退款构成与渠道状态（需 payment:read）
       parameters:
         - $ref: "#/components/parameters/OrderNo"
       responses:
@@ -1161,6 +1158,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RefundOrderListResponse"
+
+  /admin/payments/reconciliation-overview:
+    get:
+      operationId: getPaymentReconciliationOverview
+      summary: 获取支付与退款只读事实入口（需 payment:read，正式对账在 TASK-P4-005 实现）
+      responses:
+        "200":
+          description: 只读事实快照，不代表正式对账结论
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentReconciliationOverviewResponse"
+
   /admin/aftersales/{no}/reissue:
     post:
       operationId: processAftersaleReissue
@@ -3006,6 +3016,7 @@ components:
         - scopeType
         - scopeId
         - credentialRef
+        - reason
       properties:
         channel:
           type: string
@@ -3037,6 +3048,10 @@ components:
         effectiveTo:
           type: [string, "null"]
           format: date-time
+        reason:
+          type: string
+          maxLength: 500
+          description: 商户元数据登记或变更原因，写入审计
     RefundOrder:
       type: object
       properties:
@@ -3415,6 +3430,57 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/PaymentRecoverySummary"
+    PaymentRecoveryRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 本次资金核实的操作原因，写入审计
+        limit:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 200
+          default: 100
+    PaymentReconciliationOverview:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        paymentPlanTotal:
+          type: integer
+        paymentPaidCount:
+          type: integer
+        paidWechatAmount:
+          type: number
+        paidVirtualCurrencyAmount:
+          type: number
+        refundTotalCount:
+          type: integer
+        refundSuccessCount:
+          type: integer
+        refundSuccessAmount:
+          type: number
+        refundOpenCount:
+          type: integer
+        exceptionOpenCount:
+          type: integer
+        formalReconciliationEnabled:
+          type: boolean
+        nextTask:
+          type: string
+        message:
+          type: string
+    PaymentReconciliationOverviewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentReconciliationOverview"
     PaymentException:
       type: object
       properties:

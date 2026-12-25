@@ -288,7 +288,7 @@ public class PaymentRefundService {
     public List<RefundOrderRecord> listForAdmin(long operatorUserId, String orderNo) {
         OrderRecord order = orderService.get(orderNo);
         permissionService.requireAccess(
-                operatorUserId, "payment:manage", null, order.getVillageId(), null
+                operatorUserId, "payment:read", null, order.getVillageId(), null
         );
         return refundMapper.listByOrderNo(orderNo);
     }

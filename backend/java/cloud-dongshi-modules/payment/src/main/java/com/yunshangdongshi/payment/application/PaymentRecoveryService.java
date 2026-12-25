@@ -1,5 +1,6 @@
 package com.yunshangdongshi.payment.application;
 
+import com.yunshangdongshi.audit.application.AuditService;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.order.application.OrderService;
@@ -9,6 +10,7 @@ import com.yunshangdongshi.payment.persistence.PaymentMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -22,6 +24,7 @@ public class PaymentRecoveryService {
     private final PaymentGateway gateway;
     private final OrderService orderService;
     private final PermissionService permissionService;
+    private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
     private final int timeoutMinutes;
 
@@ -30,6 +33,7 @@ public class PaymentRecoveryService {
             PaymentGateway gateway,
             OrderService orderService,
             PermissionService permissionService,
+            AuditService auditService,
             PlatformTransactionManager transactionManager,
             @Value("${app.payment.timeout-minutes:15}") int timeoutMinutes
     ) {
@@ -37,6 +41,7 @@ public class PaymentRecoveryService {
         this.gateway = gateway;
         this.orderService = orderService;
         this.permissionService = permissionService;
+        this.auditService = auditService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.timeoutMinutes = timeoutMinutes;
     }
@@ -49,8 +54,13 @@ public class PaymentRecoveryService {
         return result;
     }
 
-    public RecoverySummary verifyExpiredPayments(long operatorUserId, int limit) {
-        requirePaymentManage(operatorUserId);
+    public RecoverySummary verifyExpiredPayments(
+            long operatorUserId,
+            int limit,
+            String reason
+    ) {
+        requireFundOperate(operatorUserId);
+        String changeReason = requiredReason(reason);
         int size = Math.min(Math.max(limit, 1), 200);
         LocalDateTime cutoff = mapper.currentTimestamp().minusMinutes(timeoutMinutes);
         List<PaymentPlanRecord> plans = mapper.selectExpiredPendingPlans(cutoff, size);
@@ -73,23 +83,47 @@ public class PaymentRecoveryService {
                 case SKIPPED -> skipped++;
             }
         }
-        return new RecoverySummary(plans.size(), recovered, closed, pending, unknown, skipped);
+        RecoverySummary summary = new RecoverySummary(
+                plans.size(), recovered, closed, pending, unknown, skipped
+        );
+        auditService.record(
+                operatorUserId,
+                null,
+                null,
+                "PAYMENT",
+                "VERIFY_EXPIRED_PAYMENTS",
+                "PAYMENT_RECOVERY",
+                "LIMIT=" + size,
+                "SUCCESS",
+                changeReason
+        );
+        return summary;
     }
 
     public List<PaymentMapper.PaymentExceptionRecord> listExceptions(long operatorUserId, String status, int limit) {
-        requirePaymentManage(operatorUserId);
+        requirePaymentRead(operatorUserId);
         String normalizedStatus = status == null || status.isBlank() ? null : status.trim();
         return mapper.selectExceptions(normalizedStatus, Math.min(Math.max(limit, 1), 200));
     }
 
+    @Transactional
     public void resolveException(long operatorUserId, String exceptionNo, String resolution) {
-        requirePaymentManage(operatorUserId);
-        if (resolution == null || resolution.isBlank()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "处理说明不能为空");
-        }
-        if (mapper.resolveException(exceptionNo, resolution.trim()) != 1) {
+        requireFundOperate(operatorUserId);
+        String changeReason = requiredReason(resolution);
+        if (mapper.resolveException(exceptionNo, changeReason) != 1) {
             throw new BusinessException(ErrorCode.CONFLICT, "支付异常单不存在或已处理");
         }
+        auditService.record(
+                operatorUserId,
+                null,
+                null,
+                "PAYMENT",
+                "RESOLVE_PAYMENT_EXCEPTION",
+                "PAYMENT_EXCEPTION",
+                exceptionNo,
+                "SUCCESS",
+                changeReason
+        );
     }
 
     private RecoveryResult processPlan(String paymentPlanNo) {
@@ -193,8 +227,25 @@ public class PaymentRecoveryService {
         );
     }
 
-    private void requirePaymentManage(long operatorUserId) {
-        permissionService.requireAccess(operatorUserId, "payment:manage", null, null, null);
+    private void requirePaymentRead(long operatorUserId) {
+        permissionService.requireAccess(operatorUserId, "payment:read", null, null, null);
+    }
+
+    private void requireFundOperate(long operatorUserId) {
+        permissionService.requireAccess(
+                operatorUserId, "payment:fund:operate", null, null, null
+        );
+    }
+
+    private String requiredReason(String value) {
+        if (value == null || value.isBlank()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "操作原因不能为空");
+        }
+        String normalized = value.trim();
+        if (normalized.length() > 500) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "操作原因过长");
+        }
+        return normalized;
     }
 
     public enum RecoveryState {

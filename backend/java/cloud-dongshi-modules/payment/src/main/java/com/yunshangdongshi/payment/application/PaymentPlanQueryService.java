@@ -35,7 +35,7 @@ public class PaymentPlanQueryService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         permissionService.requireAccess(
-                operatorUserId, "payment:manage", null, plan.villageId(), null
+                operatorUserId, "payment:read", null, plan.villageId(), null
         );
         return view(plan);
     }

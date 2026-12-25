@@ -1,5 +1,6 @@
 package com.yunshangdongshi.payment.application;
 
+import com.yunshangdongshi.audit.application.AuditService;
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.organization.application.PermissionService;
@@ -18,15 +19,18 @@ import java.util.UUID;
 public class PaymentMerchantService {
     private final PaymentMerchantMapper mapper;
     private final PermissionService permissionService;
+    private final AuditService auditService;
     private final String provider;
 
     public PaymentMerchantService(
             PaymentMerchantMapper mapper,
             PermissionService permissionService,
+            AuditService auditService,
             @Value("${app.payment.provider:unavailable}") String provider
     ) {
         this.mapper = mapper;
         this.permissionService = permissionService;
+        this.auditService = auditService;
         this.provider = provider;
     }
 
@@ -42,7 +46,7 @@ public class PaymentMerchantService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "真实收款配置必须绑定唯一村庄");
         }
         permissionService.requireAccess(
-                operatorUserId, "payment:manage", null, command.scopeId(), null
+                operatorUserId, "payment:config:manage", null, command.scopeId(), null
         );
         String serviceProviderId = required(command.serviceProviderId(), "服务商标识", 128);
         String merchantId = optional(command.merchantId(), "商户标识", 128);
@@ -51,6 +55,7 @@ public class PaymentMerchantService {
         String legalEntity = required(command.legalEntityName(), "经营主体", 200);
         String credentialRef = required(command.credentialRef(), "凭证引用", 255);
         String credentialVersion = optional(command.credentialVersion(), "凭证版本", 64);
+        String reason = required(command.reason(), "变更原因", 500);
         int version = mapper.selectMaxVersion("WECHAT", "VILLAGE", command.scopeId()) + 1;
         String configNo = "PMC-" + UUID.randomUUID();
         LocalDateTime effectiveFrom = LocalDateTime.now(ZoneOffset.UTC);
@@ -72,17 +77,28 @@ public class PaymentMerchantService {
                 version,
                 operatorUserId
         );
+        auditService.record(
+                operatorUserId,
+                null,
+                command.scopeId(),
+                "PAYMENT",
+                "REGISTER_MERCHANT_DRAFT",
+                "PAYMENT_MERCHANT",
+                configNo,
+                "SUCCESS",
+                reason
+        );
         return mapper.selectByConfigNo(configNo);
     }
 
     public List<PaymentMerchantRecord> list(long operatorUserId, Long villageId) {
         if (villageId == null) {
             permissionService.requireAccess(
-                    operatorUserId, "payment:manage", null, null, null
+                    operatorUserId, "payment:read", null, null, null
             );
         } else {
             permissionService.requireAccess(
-                    operatorUserId, "payment:manage", null, villageId, null
+                    operatorUserId, "payment:read", null, villageId, null
             );
         }
         return mapper.list(villageId);
@@ -163,7 +179,8 @@ public class PaymentMerchantService {
             Long scopeId,
             String credentialRef,
             String credentialVersion,
-            LocalDateTime effectiveTo
+            LocalDateTime effectiveTo,
+            String reason
     ) {
     }
 }

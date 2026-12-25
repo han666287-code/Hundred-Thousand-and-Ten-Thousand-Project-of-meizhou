@@ -5,6 +5,7 @@ import com.yunshangdongshi.common.request.RequestContext;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentMerchantService;
 import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
+import com.yunshangdongshi.payment.application.PaymentReconciliationService;
 import com.yunshangdongshi.payment.application.PaymentRefundService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
 import com.yunshangdongshi.payment.domain.PaymentMerchantRecord;
@@ -29,19 +30,22 @@ public class AdminPaymentController {
     private final PaymentMerchantService merchantService;
     private final PaymentPlanQueryService planQueryService;
     private final PaymentRefundService refundService;
+    private final PaymentReconciliationService reconciliationService;
 
     public AdminPaymentController(
             PaymentConfigurationService configurationService,
             PaymentRecoveryService recoveryService,
             PaymentMerchantService merchantService,
             PaymentPlanQueryService planQueryService,
-            PaymentRefundService refundService
+            PaymentRefundService refundService,
+            PaymentReconciliationService reconciliationService
     ) {
         this.configurationService = configurationService;
         this.recoveryService = recoveryService;
         this.merchantService = merchantService;
         this.planQueryService = planQueryService;
         this.refundService = refundService;
+        this.reconciliationService = reconciliationService;
     }
 
     @GetMapping("/config-status")
@@ -55,10 +59,14 @@ public class AdminPaymentController {
     @PostMapping("/recovery/expired")
     public ApiResponse<PaymentRecoveryService.RecoverySummary> recoverExpired(
             Authentication auth,
-            @RequestParam(defaultValue = "100") int limit
+            @Valid @RequestBody RecoveryRequest request
     ) {
         return ApiResponse.success(
-                recoveryService.verifyExpiredPayments(Long.parseLong(auth.getName()), limit),
+                recoveryService.verifyExpiredPayments(
+                        Long.parseLong(auth.getName()),
+                        request.limit() == null ? 100 : request.limit(),
+                        request.reason()
+                ),
                 RequestContext.currentRequestId()
         );
     }
@@ -79,7 +87,7 @@ public class AdminPaymentController {
     public ApiResponse<Void> resolveException(
             Authentication auth,
             @PathVariable String exceptionNo,
-            @RequestBody ResolveRequest request
+            @Valid @RequestBody ResolveRequest request
     ) {
         recoveryService.resolveException(
                 Long.parseLong(auth.getName()), exceptionNo, request.resolution()
@@ -118,7 +126,8 @@ public class AdminPaymentController {
                                 request.scopeId(),
                                 request.credentialRef(),
                                 request.credentialVersion(),
-                                request.effectiveTo()
+                                request.effectiveTo(),
+                                request.reason()
                         )
                 ),
                 RequestContext.currentRequestId()
@@ -151,7 +160,25 @@ public class AdminPaymentController {
         );
     }
 
-    public record ResolveRequest(String resolution) {
+    @GetMapping("/reconciliation-overview")
+    public ApiResponse<PaymentReconciliationService.ReconciliationOverview> reconciliationOverview(
+            Authentication auth
+    ) {
+        return ApiResponse.success(
+                reconciliationService.overview(Long.parseLong(auth.getName())),
+                RequestContext.currentRequestId()
+        );
+    }
+
+    public record RecoveryRequest(
+            @NotBlank @Size(max = 500) String reason,
+            Integer limit
+    ) {
+    }
+
+    public record ResolveRequest(
+            @NotBlank @Size(max = 500) String resolution
+    ) {
     }
 
     public record MerchantRequest(
@@ -166,7 +193,8 @@ public class AdminPaymentController {
             @NotNull Long scopeId,
             @NotBlank @Size(max = 255) String credentialRef,
             @Size(max = 64) String credentialVersion,
-            LocalDateTime effectiveTo
+            LocalDateTime effectiveTo,
+            @NotBlank @Size(max = 500) String reason
     ) {
     }
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import httpClient from '../services/http-client'
+import { useSessionStore } from '../stores/session'
 
 interface PaymentConfigStatus {
   provider: string
@@ -69,11 +70,29 @@ interface RefundOrder {
   createdAt: string
 }
 
+interface ReconciliationOverview {
+  generatedAt: string
+  paymentPlanTotal: number
+  paymentPaidCount: number
+  paidWechatAmount: number | string
+  paidVirtualCurrencyAmount: number | string
+  refundTotalCount: number
+  refundSuccessCount: number
+  refundSuccessAmount: number | string
+  refundOpenCount: number
+  exceptionOpenCount: number
+  formalReconciliationEnabled: boolean
+  nextTask: string
+  message: string
+}
+
+const session = useSessionStore()
 const status = ref<PaymentConfigStatus | null>(null)
 const exceptions = ref<PaymentException[]>([])
 const recoverySummary = ref<RecoverySummary | null>(null)
 const merchants = ref<MerchantConfig[]>([])
 const refunds = ref<RefundOrder[]>([])
+const reconciliation = ref<ReconciliationOverview | null>(null)
 const loading = ref(false)
 const recovering = ref(false)
 const registeringMerchant = ref(false)
@@ -90,24 +109,58 @@ const merchantForm = ref({
   scopeId: '',
   credentialRef: '',
   credentialVersion: 'v1',
+  reason: '',
 })
+
+const permissionRows = computed(() => [
+  {
+    code: 'payment:read',
+    purpose: '查看支付配置、异常、退款与对账事实',
+    granted: session.permissions.includes('payment:read'),
+  },
+  {
+    code: 'payment:config:manage',
+    purpose: '登记支付商户元数据草稿',
+    granted: session.permissions.includes('payment:config:manage'),
+  },
+  {
+    code: 'payment:fund:operate',
+    purpose: '核实超时支付和处理支付异常',
+    granted: session.permissions.includes('payment:fund:operate'),
+  },
+])
+const canConfigure = computed(() => (
+  session.permissions.includes('payment:config:manage')
+))
+const canOperateFunds = computed(() => (
+  session.permissions.includes('payment:fund:operate')
+))
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [configResponse, exceptionResponse, merchantResponse] = await Promise.all([
+    const [
+      configResponse,
+      exceptionResponse,
+      merchantResponse,
+      reconciliationResponse,
+    ] = await Promise.all([
       httpClient.get<{ data: PaymentConfigStatus }>('/admin/payments/config-status'),
       httpClient.get<{ data: PaymentException[] }>('/admin/payments/exceptions', {
         params: { status: 'OPEN', limit: 100 },
       }),
       httpClient.get<{ data: MerchantConfig[] }>('/admin/payments/merchants'),
+      httpClient.get<{ data: ReconciliationOverview }>(
+        '/admin/payments/reconciliation-overview',
+      ),
     ])
     status.value = configResponse.data.data
     exceptions.value = exceptionResponse.data.data
     merchants.value = merchantResponse.data.data
+    reconciliation.value = reconciliationResponse.data.data
   } catch {
-    error.value = '支付配置状态加载失败（需要 payment:manage 权限）'
+    error.value = '支付配置状态加载失败（需要 payment:read 权限）'
   } finally {
     loading.value = false
   }
@@ -122,8 +175,9 @@ async function registerMerchant() {
     || !form.legalEntityName.trim()
     || !form.scopeId.trim()
     || !form.credentialRef.trim()
+    || !form.reason.trim()
   ) {
-    ElMessage.error('请填写完整商户元数据和凭证引用')
+    ElMessage.error('请填写完整商户元数据、凭证引用和变更原因')
     return
   }
   registeringMerchant.value = true
@@ -145,6 +199,7 @@ async function registerMerchant() {
       legalEntityName: '',
       scopeId: '',
       credentialRef: '',
+      reason: '',
     }
     await load()
   } catch {
@@ -171,18 +226,27 @@ async function searchRefunds() {
 }
 
 async function recoverExpired() {
-  recovering.value = true
   try {
+    const { value } = await ElMessageBox.prompt(
+      '请输入核实超时支付的原因',
+      '核实超时支付',
+      {
+        inputPlaceholder: '例如：日常资金核对',
+        inputValidator: (input) => Boolean(input && input.trim()) || '操作原因不能为空',
+      },
+    )
+    recovering.value = true
     const response = await httpClient.post<{ data: RecoverySummary }>(
       '/admin/payments/recovery/expired',
-      null,
-      { params: { limit: 100 } },
+      { reason: value.trim(), limit: 100 },
     )
     recoverySummary.value = response.data.data
     ElMessage.success('超时支付核实完成')
     await load()
-  } catch {
-    ElMessage.error('超时支付核实失败')
+  } catch (actionError) {
+    if (actionError !== 'cancel' && actionError !== 'close') {
+      ElMessage.error('超时支付核实失败')
+    }
   } finally {
     recovering.value = false
   }
@@ -211,7 +275,7 @@ onMounted(load)
   <el-card v-loading="loading">
     <template #header>支付配置与异常队列</template>
     <el-alert
-      title="真实支付按 GAP-006 保持关闭；页面不展示任何密钥，不提供真实资金操作。"
+      title="真实支付按 GAP-006 保持关闭；页面不展示任何密钥，不直接发起真实收款或渠道退款。"
       type="warning"
       :closable="false"
     />
@@ -228,8 +292,28 @@ onMounted(load)
       <el-descriptions-item label="说明" :span="2">{{ status.message }}</el-descriptions-item>
     </el-descriptions>
 
+    <h3 class="section-title">敏感权限</h3>
+    <el-table :data="permissionRows" border>
+      <el-table-column prop="code" label="权限编码" min-width="210" />
+      <el-table-column prop="purpose" label="能力边界" min-width="310" />
+      <el-table-column label="当前账号" width="130">
+        <template #default="{ row }">
+          <el-tag :type="row.granted ? 'success' : 'info'">
+            {{ row.granted ? '已授予' : '未授予' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+    </el-table>
+
     <div class="actions">
-      <el-button type="primary" :loading="recovering" @click="recoverExpired">核实超时支付</el-button>
+      <el-button
+        type="primary"
+        :loading="recovering"
+        :disabled="!canOperateFunds"
+        @click="recoverExpired"
+      >
+        核实超时支付
+      </el-button>
       <el-button @click="load">刷新</el-button>
     </div>
     <el-alert
@@ -271,8 +355,20 @@ onMounted(load)
       <el-form-item label="凭证版本">
         <el-input v-model="merchantForm.credentialVersion" />
       </el-form-item>
+      <el-form-item label="变更原因" class="merchant-reason">
+        <el-input
+          v-model="merchantForm.reason"
+          maxlength="500"
+          placeholder="登记或变更商户元数据的原因"
+        />
+      </el-form-item>
     </el-form>
-    <el-button type="primary" :loading="registeringMerchant" @click="registerMerchant">
+    <el-button
+      type="primary"
+      :loading="registeringMerchant"
+      :disabled="!canConfigure"
+      @click="registerMerchant"
+    >
       登记商户草稿
     </el-button>
     <el-table :data="merchants" class="merchant-table" empty-text="暂无商户元数据">
@@ -306,6 +402,58 @@ onMounted(load)
       <el-table-column prop="createdAt" label="创建时间" min-width="180" />
     </el-table>
 
+    <h3 class="section-title">对账入口</h3>
+    <el-alert
+      v-if="reconciliation"
+      :title="reconciliation.message"
+      type="info"
+      :closable="false"
+    />
+    <el-descriptions
+      v-if="reconciliation"
+      class="config-detail"
+      :column="3"
+      border
+    >
+      <el-descriptions-item label="支付计划总数">
+        {{ reconciliation.paymentPlanTotal }}
+      </el-descriptions-item>
+      <el-descriptions-item label="已支付计划">
+        {{ reconciliation.paymentPaidCount }}
+      </el-descriptions-item>
+      <el-descriptions-item label="已支付微信金额">
+        {{ reconciliation.paidWechatAmount }}
+      </el-descriptions-item>
+      <el-descriptions-item label="已支付虚拟币金额">
+        {{ reconciliation.paidVirtualCurrencyAmount }}
+      </el-descriptions-item>
+      <el-descriptions-item label="退款总数">
+        {{ reconciliation.refundTotalCount }}
+      </el-descriptions-item>
+      <el-descriptions-item label="成功退款数">
+        {{ reconciliation.refundSuccessCount }}
+      </el-descriptions-item>
+      <el-descriptions-item label="成功退款金额">
+        {{ reconciliation.refundSuccessAmount }}
+      </el-descriptions-item>
+      <el-descriptions-item label="处理中/异常退款">
+        {{ reconciliation.refundOpenCount }}
+      </el-descriptions-item>
+      <el-descriptions-item label="待处理支付异常">
+        {{ reconciliation.exceptionOpenCount }}
+      </el-descriptions-item>
+      <el-descriptions-item label="正式对账">
+        {{ reconciliation.formalReconciliationEnabled ? '已启用' : '未启用' }}
+      </el-descriptions-item>
+      <el-descriptions-item label="后续任务">
+        {{ reconciliation.nextTask }}
+      </el-descriptions-item>
+      <el-descriptions-item label="生成时间">
+        {{ reconciliation.generatedAt }}
+      </el-descriptions-item>
+    </el-descriptions>
+    <el-button class="reconciliation-refresh" @click="load">刷新事实快照</el-button>
+
     <h3 class="section-title">支付异常队列</h3>
     <el-table :data="exceptions" empty-text="暂无待处理支付异常">
       <el-table-column prop="exceptionNo" label="异常单号" min-width="220" />
@@ -315,7 +463,14 @@ onMounted(load)
       <el-table-column prop="createdAt" label="创建时间" min-width="180" />
       <el-table-column label="操作" width="120">
         <template #default="{ row }">
-          <el-button type="primary" size="small" @click="resolveException(row)">人工处理</el-button>
+          <el-button
+            type="primary"
+            size="small"
+            :disabled="!canOperateFunds"
+            @click="resolveException(row)"
+          >
+            人工处理
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -344,7 +499,21 @@ onMounted(load)
   margin-top: 16px;
 }
 
+.merchant-reason {
+  grid-column: 1 / -1;
+}
+
 .merchant-table {
   margin-top: 16px;
+}
+
+.reconciliation-refresh {
+  margin-top: 16px;
+}
+
+@media (max-width: 1100px) {
+  .merchant-form {
+    grid-template-columns: repeat(2, minmax(170px, 1fr));
+  }
 }
 </style>
