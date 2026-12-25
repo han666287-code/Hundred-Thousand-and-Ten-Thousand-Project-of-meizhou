@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.16.0
+  version: 0.17.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -755,6 +755,12 @@ paths:
       summary: 取消待支付订单（仅 PENDING_PAYMENT 可取消）
       parameters:
         - $ref: "#/components/parameters/OrderNo"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderCancelRequest"
       responses:
         "200":
           description: 取消成功或订单已非待支付
@@ -762,6 +768,67 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmptyResponse"
+
+  /orders/{orderNo}/cancellation-requests:
+    post:
+      operationId: requestPaidOrderCancellation
+      summary: 用户申请取消已支付未发货订单
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderCancellationApplyRequest"
+      responses:
+        "200":
+          description: 取消申请
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCancellationResponse"
+    get:
+      operationId: listMyOrderCancellationRequests
+      summary: 查询本人订单取消申请
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 取消申请列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCancellationListResponse"
+
+  /orders/{orderNo}/address-changes:
+    get:
+      operationId: listMyOrderAddressChanges
+      summary: 查询本人订单支付后地址变更记录
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 地址变更记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderAddressChangeListResponse"
+
+  /orders/{orderNo}/history:
+    get:
+      operationId: listMyOrderHistory
+      summary: 查询本人订单状态历史
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 订单状态历史
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderStatusHistoryListResponse"
 
   /admin/payments/recovery/expired:
     post:
@@ -1363,6 +1430,109 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderResponse"
+
+  /admin/orders/{orderNo}/history:
+    get:
+      operationId: listAdminOrderHistory
+      summary: 管理端查询订单状态历史（需 order:read 与数据范围）
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 订单状态历史
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderStatusHistoryListResponse"
+
+  /admin/orders/{orderNo}/address-changes:
+    get:
+      operationId: listAdminOrderAddressChanges
+      summary: 管理端查询订单地址变更记录（需 order:manage 与数据范围）
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 地址变更记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderAddressChangeListResponse"
+    post:
+      operationId: assistOrderAddressChange
+      summary: 村级负责人协助修改支付后未发货订单地址
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminOrderAddressChangeRequest"
+      responses:
+        "200":
+          description: 地址变更记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderAddressChangeResponse"
+
+  /admin/order-cancellation-requests:
+    get:
+      operationId: listAdminOrderCancellationRequests
+      summary: 按权限和数据范围查询取消申请（需 order:manage）
+      parameters:
+        - name: villageId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: 取消申请列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCancellationListResponse"
+
+  /admin/order-cancellation-requests/{requestNo}/decision:
+    post:
+      operationId: decideOrderCancellationRequest
+      summary: 村级负责人同意或拒绝取消申请（需 order:manage 与村庄数据范围）
+      parameters:
+        - name: requestNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderCancellationDecisionRequest"
+      responses:
+        "200":
+          description: 处理后的取消申请
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCancellationResponse"
   /reviews/mine:
     get:
       operationId: listMyReviews
@@ -2236,6 +2406,195 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/FreightQuote"
+    OrderCancelRequest:
+      type: object
+      properties:
+        reason:
+          type: [string, "null"]
+          maxLength: 500
+    OrderCancellationApplyRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+    OrderCancellationRequest:
+      type: object
+      properties:
+        requestNo:
+          type: string
+        orderNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        villageId:
+          type: integer
+          format: int64
+        reason:
+          type: string
+        idempotencyKey:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+        handledBy:
+          type: [integer, "null"]
+          format: int64
+        handledAt:
+          type: [string, "null"]
+          format: date-time
+        handlingNote:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+    OrderCancellationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/OrderCancellationRequest"
+    OrderCancellationListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/OrderCancellationRequest"
+    OrderCancellationDecisionRequest:
+      type: object
+      required: [decision, note]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+        note:
+          type: string
+          maxLength: 500
+    OrderStatusHistory:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        orderId:
+          type: integer
+          format: int64
+        fromStatus:
+          type: [string, "null"]
+        toStatus:
+          type: string
+        eventType:
+          type: string
+        businessNo:
+          type: [string, "null"]
+        operatorUserId:
+          type: [integer, "null"]
+          format: int64
+        reason:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+    OrderStatusHistoryListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/OrderStatusHistory"
+    OrderAddressChange:
+      type: object
+      properties:
+        changeNo:
+          type: string
+        orderNo:
+          type: string
+        villageId:
+          type: integer
+          format: int64
+        operatorUserId:
+          type: integer
+          format: int64
+        previousReceiverName:
+          type: string
+        previousProvince:
+          type: [string, "null"]
+        previousCity:
+          type: [string, "null"]
+        previousDistrict:
+          type: [string, "null"]
+        previousAddress:
+          type: string
+        newReceiverName:
+          type: string
+        newProvince:
+          type: string
+        newCity:
+          type: string
+        newDistrict:
+          type: string
+        newAddress:
+          type: string
+        reason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    OrderAddressChangeResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/OrderAddressChange"
+    OrderAddressChangeListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/OrderAddressChange"
+    AdminOrderAddressChangeRequest:
+      type: object
+      required: [reason]
+      anyOf:
+        - required: [addressId]
+        - required:
+            - receiverName
+            - receiverMobile
+            - receiverProvince
+            - receiverCity
+            - receiverDistrict
+            - receiverDetailAddress
+      properties:
+        addressId:
+          type: integer
+          format: int64
+        receiverName:
+          type: [string, "null"]
+        receiverMobile:
+          type: [string, "null"]
+        receiverProvince:
+          type: [string, "null"]
+        receiverCity:
+          type: [string, "null"]
+        receiverDistrict:
+          type: [string, "null"]
+        receiverDetailAddress:
+          type: [string, "null"]
+        reason:
+          type: string
+          maxLength: 500
     OrderResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"

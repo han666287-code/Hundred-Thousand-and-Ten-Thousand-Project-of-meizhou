@@ -79,7 +79,16 @@ public class PaymentService {
             throw new BusinessException(ErrorCode.CONFLICT, "支付金额不一致");
         }
         if (mapper.markPlanPaid(plan.paymentPlanNo()) == 1) {
-            orderService.markPaid(plan.orderNo(), verified.amount());
+            if (!orderService.markPaid(plan.orderNo(), verified.amount())) {
+                mapper.insertException(
+                        "PEX-" + UUID.randomUUID(),
+                        plan.orderNo(),
+                        plan.paymentPlanNo(),
+                        verified.channelTransactionNo(),
+                        "LATE_PAYMENT_SUCCESS",
+                        "支付成功时订单已取消，需人工核对退款"
+                );
+            }
             return;
         }
         PaymentPlanRecord current = mapper.selectPlan(plan.paymentPlanNo());

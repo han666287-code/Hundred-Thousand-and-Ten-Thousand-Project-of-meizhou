@@ -172,6 +172,32 @@ public class InventoryService {
             );
         }
     }
+
+    @Transactional
+    public void restoreSoldOrder(String orderNo, long operatorUserId, String reason) {
+        for (var reservation : mapper.reservationsForUpdate(orderNo)) {
+            if (!"CONFIRMED".equals(reservation.getStatus())) {
+                continue;
+            }
+            if (mapper.restoreSold(reservation.getProductId(), reservation.getQuantity()) != 1) {
+                throw new BusinessException(ErrorCode.CONFLICT, "已支付订单库存恢复失败");
+            }
+            mapper.transitionReservation(reservation.getId(), "CONFIRMED", "RELEASED");
+            InventoryStock after = mapper.selectForUpdate(reservation.getProductId());
+            mapper.insertLedger(
+                    reservation.getVillageId(),
+                    reservation.getProductId(),
+                    "ORDER",
+                    orderNo,
+                    "CANCEL_RESTORE",
+                    reservation.getQuantity(),
+                    after.getAvailableQuantity() - reservation.getQuantity(),
+                    after.getAvailableQuantity(),
+                    operatorUserId,
+                    reason
+            );
+        }
+    }
 }
 
 

@@ -10,8 +10,12 @@ import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.logistics.application.LogisticsService;
 import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderContact;
+import com.yunshangdongshi.order.application.OrderAddressService;
+import com.yunshangdongshi.order.application.OrderCancellationService;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.CartItemView;
+import com.yunshangdongshi.order.domain.OrderAddressChangeRecord;
+import com.yunshangdongshi.order.domain.OrderCancellationRequestRecord;
 import com.yunshangdongshi.order.domain.FreightQuoteStatus;
 import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderRecord;
@@ -103,6 +107,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private OrderService orderService;
+
+    @Autowired
+    private OrderCancellationService cancellationService;
+
+    @Autowired
+    private OrderAddressService orderAddressService;
 
     @Autowired
     private PaymentService paymentService;
@@ -1262,6 +1272,207 @@ class CommerceFlowIntegrationTest {
         assertEquals("PAID", orderService.get(paid.getOrderNo()).getOrderStatus());
         assertEquals(1, scalarInt("SELECT sold_quantity FROM inventory_stock WHERE product_id = ?", productA));
         assertEquals(19, scalarInt("SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA));
+
+        OrderRecord latePaymentOrder = createOrder(1, "order-cancel-late-payment");
+        Map<String, String> latePayment = paymentService.createPayment(
+                buyerId, latePaymentOrder.getOrderNo(), "pay-late-after-cancel"
+        );
+        orderService.cancelForUser(buyerId, latePaymentOrder.getOrderNo(), "支付前取消");
+        paymentService.callback(
+                latePayment.get("channelTransactionNo") + "|" + latePayment.get("amount") + "|SUCCESS",
+                "sandbox-valid"
+        );
+        OrderRecord lateState = orderService.get(latePaymentOrder.getOrderNo());
+        assertEquals("CANCELLED", lateState.getOrderStatus());
+        assertEquals("UNPAID", lateState.getPaymentStatus());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM payment_exception WHERE order_no = ? "
+                        + "AND exception_type = 'LATE_PAYMENT_SUCCESS' AND status = 'OPEN'",
+                latePaymentOrder.getOrderNo()
+        ));
+    }
+
+    @Test
+    void paidCancellationNeedsVillageDecisionAndRestoresStock() {
+        long villageManager = insertUser("USR-CANCEL-MANAGER");
+        grantVillage(villageManager, villageOne, "order:manage", "order:read", "logistics:manage");
+        OrderRecord paid = createPaidOrder(1, "paid-cancel-1", "paid-cancel-pay-1");
+
+        OrderCancellationRequestRecord request = cancellationService.request(
+                buyerId, paid.getOrderNo(), "cancel-req-key-1", "不需要了"
+        );
+        assertEquals("PENDING", request.status());
+        assertEquals(request.requestNo(), cancellationService.request(
+                buyerId, paid.getOrderNo(), "cancel-req-key-1", "不需要了"
+        ).requestNo());
+        BusinessException secondPending = assertThrows(BusinessException.class,
+                () -> cancellationService.request(
+                        buyerId, paid.getOrderNo(), "cancel-req-key-2", "重复申请"
+                ));
+        assertEquals(ErrorCode.CONFLICT, secondPending.errorCode());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM order_cancellation_request WHERE order_no = ?",
+                paid.getOrderNo()
+        ));
+
+        BusinessException foreignRequest = assertThrows(BusinessException.class,
+                () -> cancellationService.request(
+                        otherUserId, paid.getOrderNo(), "cancel-foreign", "越权"
+                ));
+        assertEquals(ErrorCode.NOT_FOUND, foreignRequest.errorCode());
+        BusinessException shipBlocked = assertThrows(BusinessException.class,
+                () -> logisticsService.createPackage(
+                        villageManager, paid.getOrderNo(), "SF", "SF-CANCEL-BLOCK"
+                ));
+        assertEquals(ErrorCode.CONFLICT, shipBlocked.errorCode());
+        assertEquals(0, count(
+                "SELECT COUNT(*) FROM shipment_package WHERE order_no = ?", paid.getOrderNo()
+        ));
+
+        List<OrderCancellationRequestRecord> managerList = cancellationService.listForAdmin(
+                villageManager, null, "PENDING", 50
+        );
+        assertEquals(1, managerList.size());
+        BusinessException noPermission = assertThrows(BusinessException.class,
+                () -> cancellationService.decide(
+                        otherUserId, request.requestNo(),
+                        OrderCancellationService.Decision.REJECT, "无权处理"
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, noPermission.errorCode());
+        BusinessException blankNote = assertThrows(BusinessException.class,
+                () -> cancellationService.decide(
+                        villageManager, request.requestNo(),
+                        OrderCancellationService.Decision.REJECT, " "
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, blankNote.errorCode());
+
+        OrderCancellationRequestRecord rejected = cancellationService.decide(
+                villageManager, request.requestNo(),
+                OrderCancellationService.Decision.REJECT, "已安排发货"
+        );
+        assertEquals("REJECTED", rejected.status());
+        assertEquals(villageManager, rejected.handledBy());
+        assertEquals("PAID", orderService.get(paid.getOrderNo()).getOrderStatus());
+        assertEquals(1, scalarInt(
+                "SELECT sold_quantity FROM inventory_stock WHERE product_id = ?", productA
+        ));
+
+        OrderCancellationRequestRecord second = cancellationService.request(
+                buyerId, paid.getOrderNo(), "cancel-req-key-3", "确认取消"
+        );
+        OrderCancellationRequestRecord approved = cancellationService.decide(
+                villageManager, second.requestNo(),
+                OrderCancellationService.Decision.APPROVE, "同意取消并原路退款"
+        );
+        assertEquals("APPROVED", approved.status());
+        OrderRecord cancelled = orderService.get(paid.getOrderNo());
+        assertEquals("CANCELLED", cancelled.getOrderStatus());
+        assertEquals("REFUNDED", cancelled.getPaymentStatus());
+        assertAmount("16.00", cancelled.getRefundedAmount());
+        assertEquals(20, scalarInt(
+                "SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA
+        ));
+        assertEquals(0, scalarInt(
+                "SELECT sold_quantity FROM inventory_stock WHERE product_id = ?", productA
+        ));
+        assertEquals("RELEASED", scalarString(
+                "SELECT status FROM inventory_reservation WHERE order_no = ?", paid.getOrderNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_order WHERE order_no = ?", paid.getOrderNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM inventory_ledger WHERE business_no = ? "
+                        + "AND change_type = 'CANCEL_RESTORE'",
+                paid.getOrderNo()
+        ));
+        assertEquals(2, count(
+                "SELECT COUNT(*) FROM order_status_history WHERE order_id = ? "
+                        + "AND event_type = 'CANCEL_REQUESTED'",
+                paid.getId()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM order_status_history WHERE order_id = ? "
+                        + "AND event_type = 'CANCEL_REJECTED'",
+                paid.getId()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM order_status_history WHERE order_id = ? "
+                        + "AND event_type = 'PAID_CANCEL'",
+                paid.getId()
+        ));
+        BusinessException duplicateDecision = assertThrows(BusinessException.class,
+                () -> cancellationService.decide(
+                        villageManager, second.requestNo(),
+                        OrderCancellationService.Decision.APPROVE, "重复同意"
+                ));
+        assertEquals(ErrorCode.CONFLICT, duplicateDecision.errorCode());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_order WHERE order_no = ?", paid.getOrderNo()
+        ));
+    }
+
+    @Test
+    void paidAddressAssistanceRecordsSnapshotsAndBlocksAfterShipment() {
+        long villageManager = insertUser("USR-ADDRESS-MANAGER");
+        grantVillage(villageManager, villageOne, "order:manage", "logistics:manage");
+        OrderRecord paid = createPaidOrder(1, "paid-address-1", "paid-address-pay-1");
+        OrderContact changedContact = new OrderContact(
+                "新收货人", "13900000009", "广东省", "梅州市", "平远县", "东石镇新地址9号"
+        );
+
+        OrderAddressChangeRecord change = orderAddressService.changeAddress(
+                villageManager,
+                paid.getOrderNo(),
+                null,
+                changedContact,
+                "消费者电话申请改址"
+        );
+        assertEquals("广东省梅州市平远县东石镇1号", change.previousAddress());
+        assertEquals("广东省梅州市平远县东石镇新地址9号", change.newAddress());
+        assertEquals(villageManager, change.operatorUserId());
+        assertEquals("消费者电话申请改址", change.reason());
+        assertEquals("新收货人", scalarString(
+                "SELECT receiver_name FROM sales_order WHERE order_no = ?", paid.getOrderNo()
+        ));
+        assertEquals("平远县", scalarString(
+                "SELECT receiver_district FROM sales_order WHERE order_no = ?", paid.getOrderNo()
+        ));
+        assertEquals("广东省梅州市平远县东石镇新地址9号", scalarString(
+                "SELECT receiver_address FROM sales_order WHERE order_no = ?", paid.getOrderNo()
+        ));
+        assertEquals(1, orderAddressService.listForUser(buyerId, paid.getOrderNo()).size());
+        assertEquals(1, orderAddressService.listForAdmin(
+                villageManager, paid.getOrderNo()
+        ).size());
+        BusinessException listDenied = assertThrows(BusinessException.class,
+                () -> orderAddressService.listForAdmin(otherUserId, paid.getOrderNo()));
+        assertEquals(ErrorCode.FORBIDDEN, listDenied.errorCode());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM order_status_history WHERE order_id = ? "
+                        + "AND event_type = 'ADDRESS_CHANGED'",
+                paid.getId()
+        ));
+
+        logisticsService.createPackage(
+                villageManager, paid.getOrderNo(), "SF", "SF-ADDRESS-SHIPPED"
+        );
+        BusinessException shipped = assertThrows(BusinessException.class,
+                () -> orderAddressService.changeAddress(
+                        villageManager,
+                        paid.getOrderNo(),
+                        null,
+                        new OrderContact(
+                                "再次修改", "13900000008",
+                                "广东省", "梅州市", "平远县", "发货后不可修改"
+                        ),
+                        "发货后尝试修改"
+                ));
+        assertEquals(ErrorCode.CONFLICT, shipped.errorCode());
+        assertEquals("新收货人", scalarString(
+                "SELECT receiver_name FROM sales_order WHERE order_no = ?", paid.getOrderNo()
+        ));
+        assertEquals(1, orderAddressService.listForUser(buyerId, paid.getOrderNo()).size());
     }
 
     @Test
@@ -1915,6 +2126,8 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM refund_order");
         jdbcTemplate.update("DELETE FROM payment_transaction");
         jdbcTemplate.update("DELETE FROM payment_plan");
+        jdbcTemplate.update("DELETE FROM order_address_change");
+        jdbcTemplate.update("DELETE FROM order_cancellation_request");
         jdbcTemplate.update("DELETE FROM order_status_history");
         jdbcTemplate.update("DELETE FROM sales_order_item");
         jdbcTemplate.update("DELETE FROM sales_order");

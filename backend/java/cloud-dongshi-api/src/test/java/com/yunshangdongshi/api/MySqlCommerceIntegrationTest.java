@@ -5,6 +5,8 @@ import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderContact;
+import com.yunshangdongshi.order.application.OrderAddressService;
+import com.yunshangdongshi.order.application.OrderCancellationService;
 import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.FreightQuoteStatus;
 import com.yunshangdongshi.order.domain.FreightQuoteView;
@@ -71,6 +73,12 @@ class MySqlCommerceIntegrationTest {
 
     @Autowired
     private OrderService orderService;
+
+    @Autowired
+    private OrderCancellationService cancellationService;
+
+    @Autowired
+    private OrderAddressService orderAddressService;
 
     @Autowired
     private PaymentService paymentService;
@@ -296,6 +304,73 @@ class MySqlCommerceIntegrationTest {
         ));
     }
 
+    @Test
+    void paidCancellationAndAddressAssistanceWorkOnMysql() {
+        OrderRecord paid = createPaidOrder(
+                1, "mysql-paid-cancel-order", "mysql-paid-cancel-pay"
+        );
+        var addressChange = orderAddressService.changeAddress(
+                adminId,
+                paid.getOrderNo(),
+                null,
+                new OrderContact(
+                        "MySQL改址", "13900000007",
+                        "广东省", "梅州市", "平远县", "东石镇MySQL新地址"
+                ),
+                "MySQL 地址协助验收"
+        );
+        assertEquals("广东省梅州市平远县东石镇MySQL新地址", addressChange.newAddress());
+        assertEquals(1, orderAddressService.listForAdmin(adminId, paid.getOrderNo()).size());
+
+        var request = cancellationService.request(
+                buyerId, paid.getOrderNo(), "mysql-cancel-request-1", "MySQL 取消申请"
+        );
+        var approved = cancellationService.decide(
+                adminId,
+                request.requestNo(),
+                OrderCancellationService.Decision.APPROVE,
+                "MySQL 同意取消"
+        );
+        assertEquals("APPROVED", approved.status());
+        OrderRecord cancelled = orderService.get(paid.getOrderNo());
+        assertEquals("CANCELLED", cancelled.getOrderStatus());
+        assertEquals("REFUNDED", cancelled.getPaymentStatus());
+        assertEquals(20, scalarInt(
+                "SELECT available_quantity FROM inventory_stock WHERE product_id = ?", productA
+        ));
+        assertEquals(0, scalarInt(
+                "SELECT sold_quantity FROM inventory_stock WHERE product_id = ?", productA
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_order WHERE order_no = ?", paid.getOrderNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM order_status_history WHERE event_type = 'PAID_CANCEL' "
+                        + "AND business_no = ?",
+                paid.getOrderNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM order_address_change WHERE order_no = ?",
+                paid.getOrderNo()
+        ));
+    }
+
+    private OrderRecord createPaidOrder(
+            int quantity,
+            String orderIdempotencyKey,
+            String paymentIdempotencyKey
+    ) {
+        OrderRecord order = createOrder(quantity, orderIdempotencyKey);
+        Map<String, String> payment = paymentService.createPayment(
+                buyerId, order.getOrderNo(), paymentIdempotencyKey
+        );
+        paymentService.callback(
+                payment.get("channelTransactionNo") + "|" + payment.get("amount") + "|SUCCESS",
+                "sandbox-valid"
+        );
+        return order;
+    }
+
     private OrderRecord createOrder(int quantity, String idempotencyKey) {
         cartService.add(buyerId, villageOne, productA, quantity);
         return orderService.create(
@@ -370,6 +445,8 @@ class MySqlCommerceIntegrationTest {
         jdbcTemplate.update("DELETE FROM refund_order");
         jdbcTemplate.update("DELETE FROM payment_transaction");
         jdbcTemplate.update("DELETE FROM payment_plan");
+        jdbcTemplate.update("DELETE FROM order_address_change");
+        jdbcTemplate.update("DELETE FROM order_cancellation_request");
         jdbcTemplate.update("DELETE FROM order_status_history");
         jdbcTemplate.update("DELETE FROM sales_order_item");
         jdbcTemplate.update("DELETE FROM sales_order");

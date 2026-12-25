@@ -7,6 +7,7 @@ import com.yunshangdongshi.order.application.OrderService;
 import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
+import com.yunshangdongshi.order.domain.OrderStatusHistoryRecord;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -84,9 +85,27 @@ public class OrderController {
         service.confirmReceipt(Long.parseLong(auth.getName()), orderNo);
         return ApiResponse.success(null, RequestContext.currentRequestId());
     }
+
+    @GetMapping("/{orderNo}/history")
+    public ApiResponse<java.util.List<OrderStatusHistoryRecord>> history(
+            Authentication auth,
+            @PathVariable String orderNo
+    ) {
+        return ApiResponse.success(
+                service.listHistoryForUser(Long.parseLong(auth.getName()), orderNo),
+                RequestContext.currentRequestId()
+        );
+    }
+
     @PostMapping("/{orderNo}/cancel")
-    public ApiResponse<Void> cancel(Authentication auth, @PathVariable String orderNo) {
-        service.cancelForUser(Long.parseLong(auth.getName()), orderNo, "用户取消");
+    public ApiResponse<Void> cancel(
+            Authentication auth,
+            @PathVariable String orderNo,
+            @Valid @RequestBody(required = false) CancelRequest request
+    ) {
+        String reason = request == null || request.reason() == null || request.reason().isBlank()
+                ? "用户取消" : request.reason().trim();
+        service.cancelForUser(Long.parseLong(auth.getName()), orderNo, reason);
         return ApiResponse.success(null, RequestContext.currentRequestId());
     }
 
@@ -113,6 +132,9 @@ public class OrderController {
             @Size(max = 50) String receiverDistrict,
             @Size(max = 500) String receiverDetailAddress
     ) {
+    }
+
+    public record CancelRequest(@Size(max = 500) String reason) {
     }
 
     private static OrderContact contact(CreateRequest request) {

@@ -2,16 +2,16 @@ package com.yunshangdongshi.order.application;
 
 import com.yunshangdongshi.common.error.BusinessException;
 import com.yunshangdongshi.common.error.ErrorCode;
-import com.yunshangdongshi.identity.application.IdentityProfileService;
 import com.yunshangdongshi.infrastructure.transaction.TransactionRetryExecutor;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.order.domain.CartItemView;
-import com.yunshangdongshi.order.domain.DeliveryRegion;
 import com.yunshangdongshi.order.domain.FreightQuote;
 import com.yunshangdongshi.order.domain.FreightQuoteStatus;
 import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
+import com.yunshangdongshi.order.domain.OrderStatusHistoryRecord;
+import com.yunshangdongshi.order.persistence.OrderCancellationMapper;
 import com.yunshangdongshi.order.persistence.OrderMapper;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.product.application.ProductService;
@@ -26,37 +26,37 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @Service
 public class OrderService {
-    private static final Pattern MOBILE = Pattern.compile("^1[3-9]\\d{9}$");
-
     private final OrderMapper orderMapper;
+    private final OrderCancellationMapper cancellationMapper;
     private final CartService cartService;
     private final ProductService productService;
     private final InventoryService inventoryService;
     private final FreightPolicy freightPolicy;
-    private final IdentityProfileService identityProfileService;
+    private final OrderContactResolver contactResolver;
     private final PermissionService permissionService;
     private final TransactionRetryExecutor transactionRetryExecutor;
 
     public OrderService(
             OrderMapper orderMapper,
+            OrderCancellationMapper cancellationMapper,
             CartService cartService,
             ProductService productService,
             InventoryService inventoryService,
             FreightPolicy freightPolicy,
-            IdentityProfileService identityProfileService,
+            OrderContactResolver contactResolver,
             PermissionService permissionService,
             TransactionRetryExecutor transactionRetryExecutor
     ) {
         this.orderMapper = orderMapper;
+        this.cancellationMapper = cancellationMapper;
         this.cartService = cartService;
         this.productService = productService;
         this.inventoryService = inventoryService;
         this.freightPolicy = freightPolicy;
-        this.identityProfileService = identityProfileService;
+        this.contactResolver = contactResolver;
         this.permissionService = permissionService;
         this.transactionRetryExecutor = transactionRetryExecutor;
     }
@@ -68,11 +68,12 @@ public class OrderService {
             OrderContact contact
     ) {
         CheckoutSummary checkout = checkoutSummary(userId, villageId);
-        ResolvedContact resolvedContact = resolveContact(userId, addressId, contact);
+        OrderContactResolver.ResolvedContact resolvedContact =
+                contactResolver.resolve(userId, addressId, contact);
         FreightQuote quote = freightPolicy.quote(
                 villageId,
                 checkout.totalAmount(),
-                deliveryRegion(resolvedContact.contact())
+                contactResolver.deliveryRegion(resolvedContact.contact())
         );
         BigDecimal orderAmount = quote.chargeable()
                 ? checkout.totalAmount().add(quote.freightAmount())
@@ -120,7 +121,8 @@ public class OrderService {
             return existing;
         }
         CheckoutSummary checkout = checkoutSummary(userId, villageId);
-        ResolvedContact resolvedContact = resolveContact(userId, addressId, contact);
+        OrderContactResolver.ResolvedContact resolvedContact =
+                contactResolver.resolve(userId, addressId, contact);
         FreightQuote quote = requireChargeableQuote(villageId, checkout, resolvedContact.contact());
         BigDecimal total = checkout.totalAmount();
         OrderRecord order = new OrderRecord();
@@ -161,7 +163,10 @@ public class OrderService {
                     expiresAt
             );
         }
-        orderMapper.history(order.getId(), "PENDING_PAYMENT", "CREATE", order.getOrderNo(), userId, null);
+        orderMapper.history(
+                order.getId(), null, "PENDING_PAYMENT",
+                "CREATE", order.getOrderNo(), userId, null
+        );
         cartService.clearSelected(userId, villageId);
         return order;
     }
@@ -199,7 +204,7 @@ public class OrderService {
         FreightQuote quote = freightPolicy.quote(
                 villageId,
                 checkout.totalAmount(),
-                deliveryRegion(contact)
+                contactResolver.deliveryRegion(contact)
         );
         if (quote.status() == FreightQuoteStatus.UNCONFIGURED) {
             throw new BusinessException(ErrorCode.CONFLICT, quote.reason());
@@ -211,77 +216,6 @@ public class OrderService {
             throw new BusinessException(ErrorCode.CONFLICT, "运费报价状态异常");
         }
         return quote;
-    }
-
-    private ResolvedContact resolveContact(
-            long userId,
-            Long addressId,
-            OrderContact contact
-    ) {
-        if (addressId != null) {
-            IdentityProfileService.AddressSnapshot address =
-                    identityProfileService.addressSnapshot(userId, addressId);
-            return new ResolvedContact(
-                    address.id(),
-                    validatedContact(
-                            address.receiverName(),
-                            address.receiverMobile(),
-                            address.province(),
-                            address.city(),
-                            address.district(),
-                            address.detailAddress()
-                    )
-            );
-        }
-        if (contact == null) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择收货地址或填写完整收货信息");
-        }
-        return new ResolvedContact(null, validatedContact(
-                contact.receiverName(),
-                contact.receiverMobile(),
-                contact.province(),
-                contact.city(),
-                contact.district(),
-                contact.detailAddress()
-        ));
-    }
-
-    private OrderContact validatedContact(
-            String receiverName,
-            String receiverMobile,
-            String province,
-            String city,
-            String district,
-            String detailAddress
-    ) {
-        String normalizedName = requiredText(receiverName, "收货人", 100);
-        String normalizedMobile = requiredText(receiverMobile, "收货手机号", 11);
-        if (!MOBILE.matcher(normalizedMobile).matches()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "收货手机号格式不正确");
-        }
-        return new OrderContact(
-                normalizedName,
-                normalizedMobile,
-                requiredText(province, "收货省份", 50),
-                requiredText(city, "收货城市", 50),
-                requiredText(district, "收货区县", 50),
-                requiredText(detailAddress, "详细地址", 500)
-        );
-    }
-
-    private String requiredText(String value, String fieldName, int maxLength) {
-        if (value == null || value.isBlank()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, fieldName + "不能为空");
-        }
-        String normalized = value.trim();
-        if (normalized.length() > maxLength) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, fieldName + "过长");
-        }
-        return normalized;
-    }
-
-    private DeliveryRegion deliveryRegion(OrderContact contact) {
-        return new DeliveryRegion(contact.province(), contact.city(), contact.district());
     }
 
     public OrderRecord getForUser(long userId, String orderNo) {
@@ -310,9 +244,51 @@ public class OrderService {
         OrderRecord order = getForUser(userId, orderNo);
         return orderMapper.selectItems(order.getId());
     }
+
+    public List<OrderStatusHistoryRecord> listHistoryForUser(long userId, String orderNo) {
+        OrderRecord order = getForUser(userId, orderNo);
+        return orderMapper.selectHistory(order.getId());
+    }
+
+    public List<OrderStatusHistoryRecord> listHistoryForAdmin(long operatorUserId, String orderNo) {
+        OrderRecord order = getForAdmin(operatorUserId, orderNo);
+        return orderMapper.selectHistory(order.getId());
+    }
+
+    public void recordHistory(
+            long orderId,
+            String fromStatus,
+            String toStatus,
+            String eventType,
+            String businessNo,
+            Long operatorUserId,
+            String reason
+    ) {
+        orderMapper.history(
+                orderId, fromStatus, toStatus, eventType,
+                businessNo, operatorUserId, reason
+        );
+    }
+
     public OrderRecord get(String orderNo) {
         OrderRecord order = orderMapper.selectByOrderNo(orderNo);
         if (order == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return order;
+    }
+
+    public OrderRecord getForUpdate(String orderNo) {
+        OrderRecord order = orderMapper.selectByOrderNoForUpdate(orderNo);
+        if (order == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return order;
+    }
+
+    public OrderRecord getForUserForUpdate(long userId, String orderNo) {
+        OrderRecord order = getForUpdate(orderNo);
+        if (order.getUserId() == null || order.getUserId() != userId) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         return order;
@@ -323,19 +299,35 @@ public class OrderService {
     }
 
     @Transactional
-    public void markPaid(String orderNo, BigDecimal amount) {
+    public boolean markPaid(String orderNo, BigDecimal amount) {
         OrderRecord order = get(orderNo);
         if (orderMapper.markPaid(orderNo, amount) == 1) {
             inventoryService.confirmOrder(orderNo);
-            orderMapper.history(order.getId(), "PAID", "PAYMENT_SUCCESS", orderNo, null, null);
+            orderMapper.history(
+                    order.getId(), order.getOrderStatus(), "PAID",
+                    "PAYMENT_SUCCESS", orderNo, null, null
+            );
+            return true;
         }
+        OrderRecord current = get(orderNo);
+        if ("CANCELLED".equals(current.getOrderStatus())
+                && "UNPAID".equals(current.getPaymentStatus())) {
+            return false;
+        }
+        return !"UNPAID".equals(current.getPaymentStatus());
     }
 
     @Transactional
     public void markShipped(String orderNo) {
         OrderRecord order = get(orderNo);
+        if (cancellationMapper.countPending(orderNo) > 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "订单存在待处理取消申请，暂不可发货");
+        }
         if (orderMapper.markShipped(orderNo) == 1) {
-            orderMapper.history(order.getId(), order.getOrderStatus(), "PACKAGE_CREATED", orderNo, null, null);
+            orderMapper.history(
+                    order.getId(), order.getDeliveryStatus(), "SHIPPED",
+                    "PACKAGE_CREATED", orderNo, null, null
+            );
         }
     }
 
@@ -348,7 +340,10 @@ public class OrderService {
         if (orderMapper.markDelivered(orderNo) != 1) {
             throw new BusinessException(ErrorCode.CONFLICT, "订单当前状态不可确认收货");
         }
-        orderMapper.history(order.getId(), "COMPLETED", "CONFIRM_RECEIPT", orderNo, userId, null);
+        orderMapper.history(
+                order.getId(), order.getOrderStatus(), "COMPLETED",
+                "CONFIRM_RECEIPT", orderNo, userId, null
+        );
     }
     @Transactional
     public void cancelForUser(long userId, String orderNo, String reason) {
@@ -361,8 +356,24 @@ public class OrderService {
         OrderRecord order = get(orderNo);
         if (orderMapper.markCancelled(orderNo) == 1) {
             inventoryService.releaseOrder(orderNo, reason);
-            orderMapper.history(order.getId(), "CANCELLED", "CANCEL", orderNo, null, reason);
+            orderMapper.history(
+                    order.getId(), "PENDING_PAYMENT", "CANCELLED",
+                    "CANCEL", orderNo, null, reason
+            );
         }
+    }
+
+    @Transactional
+    public void cancelPaidAfterRefund(String orderNo, long operatorUserId, String reason) {
+        OrderRecord order = getForUpdate(orderNo);
+        if (orderMapper.markCancelledAfterPaid(orderNo) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT, "订单退款后状态不满足取消条件");
+        }
+        inventoryService.restoreSoldOrder(orderNo, operatorUserId, reason);
+        orderMapper.history(
+                order.getId(), "PAID", "CANCELLED",
+                "PAID_CANCEL", orderNo, operatorUserId, reason
+        );
     }
 
     @Transactional
@@ -385,11 +396,6 @@ public class OrderService {
     ) {
     }
 
-    private record ResolvedContact(
-            Long addressId,
-            OrderContact contact
-    ) {
-    }
 }
 
 

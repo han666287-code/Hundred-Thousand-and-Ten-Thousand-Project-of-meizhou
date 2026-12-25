@@ -129,6 +129,15 @@ public interface InventoryMapper {
             """)
     int release(@Param("productId") long productId, @Param("quantity") int quantity);
 
+    @Update("""
+            UPDATE inventory_stock
+            SET available_quantity = available_quantity + #{quantity},
+                sold_quantity = sold_quantity - #{quantity},
+                version = version + 1
+            WHERE product_id = #{productId} AND sold_quantity >= #{quantity}
+            """)
+    int restoreSold(@Param("productId") long productId, @Param("quantity") int quantity);
+
     @Insert("""
             INSERT INTO inventory_reservation(
                 reservation_no, order_no, village_id, product_id, quantity, status, expires_at

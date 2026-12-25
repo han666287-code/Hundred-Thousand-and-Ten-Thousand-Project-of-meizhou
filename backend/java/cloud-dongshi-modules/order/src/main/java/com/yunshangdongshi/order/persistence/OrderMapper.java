@@ -2,6 +2,7 @@ package com.yunshangdongshi.order.persistence;
 
 import com.yunshangdongshi.order.domain.OrderItemRecord;
 import com.yunshangdongshi.order.domain.OrderRecord;
+import com.yunshangdongshi.order.domain.OrderStatusHistoryRecord;
 import org.apache.ibatis.annotations.*;
 
 import java.math.BigDecimal;
@@ -34,12 +35,28 @@ public interface OrderMapper {
     int insertItem(OrderItemRecord item);
 
     @Insert("""
-            INSERT INTO order_status_history(order_id, to_status, event_type, business_no, operator_user_id, reason)
-            VALUES (#{orderId}, #{status}, #{eventType}, #{businessNo}, #{operatorId}, #{reason})
+            INSERT INTO order_status_history(
+                order_id, from_status, to_status, event_type,
+                business_no, operator_user_id, reason
+            ) VALUES (
+                #{orderId}, #{fromStatus}, #{toStatus}, #{eventType},
+                #{businessNo}, #{operatorId}, #{reason}
+            )
             """)
-    int history(@Param("orderId") long orderId, @Param("status") String status,
+    int history(@Param("orderId") long orderId,
+                @Param("fromStatus") String fromStatus,
+                @Param("toStatus") String toStatus,
                 @Param("eventType") String eventType, @Param("businessNo") String businessNo,
                 @Param("operatorId") Long operatorId, @Param("reason") String reason);
+
+    @Select("""
+            SELECT id, order_id, from_status, to_status, event_type, business_no,
+                   operator_user_id, reason, created_at
+            FROM order_status_history
+            WHERE order_id = #{orderId}
+            ORDER BY id
+            """)
+    List<OrderStatusHistoryRecord> selectHistory(@Param("orderId") long orderId);
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
@@ -50,6 +67,17 @@ public interface OrderMapper {
             FROM sales_order WHERE order_no = #{orderNo}
             """)
     OrderRecord selectByOrderNo(@Param("orderNo") String orderNo);
+
+    @Select("""
+            SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
+                   freight_rule_version,
+                   paid_amount, refunded_amount, order_status, payment_status, delivery_status,
+                   receiver_name, receiver_mobile, receiver_province, receiver_city,
+                   receiver_district, receiver_address, buyer_remark
+            FROM sales_order WHERE order_no = #{orderNo}
+            FOR UPDATE
+            """)
+    OrderRecord selectByOrderNoForUpdate(@Param("orderNo") String orderNo);
 
     @Select("""
             SELECT id, order_no, user_id, village_id, total_amount, freight_amount, pay_amount,
@@ -87,7 +115,9 @@ public interface OrderMapper {
             UPDATE sales_order
             SET order_status = 'PAID', payment_status = 'PAID', paid_amount = #{amount},
                 paid_at = CURRENT_TIMESTAMP
-            WHERE order_no = #{orderNo} AND payment_status = 'UNPAID'
+            WHERE order_no = #{orderNo}
+              AND order_status = 'PENDING_PAYMENT'
+              AND payment_status = 'UNPAID'
             """)
     int markPaid(@Param("orderNo") String orderNo, @Param("amount") BigDecimal amount);
 
@@ -112,9 +142,45 @@ public interface OrderMapper {
     @Update("""
             UPDATE sales_order
             SET order_status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP
-            WHERE order_no = #{orderNo} AND order_status = 'PENDING_PAYMENT'
+            WHERE order_no = #{orderNo}
+              AND order_status = 'PENDING_PAYMENT'
+              AND payment_status = 'UNPAID'
             """)
     int markCancelled(@Param("orderNo") String orderNo);
+
+    @Update("""
+            UPDATE sales_order
+            SET order_status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP
+            WHERE order_no = #{orderNo}
+              AND order_status = 'PAID'
+              AND payment_status = 'REFUNDED'
+              AND delivery_status = 'NOT_SHIPPED'
+              AND refunded_amount = paid_amount
+            """)
+    int markCancelledAfterPaid(@Param("orderNo") String orderNo);
+
+    @Update("""
+            UPDATE sales_order
+            SET receiver_name = #{receiverName},
+                receiver_mobile = #{receiverMobile},
+                receiver_province = #{province},
+                receiver_city = #{city},
+                receiver_district = #{district},
+                receiver_address = #{address}
+            WHERE order_no = #{orderNo}
+              AND order_status = 'PAID'
+              AND payment_status = 'PAID'
+              AND delivery_status = 'NOT_SHIPPED'
+            """)
+    int updateShippingAddress(
+            @Param("orderNo") String orderNo,
+            @Param("receiverName") String receiverName,
+            @Param("receiverMobile") String receiverMobile,
+            @Param("province") String province,
+            @Param("city") String city,
+            @Param("district") String district,
+            @Param("address") String address
+    );
 
     @Update("""
             UPDATE sales_order

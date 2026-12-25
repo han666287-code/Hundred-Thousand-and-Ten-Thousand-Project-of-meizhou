@@ -1,0 +1,46 @@
+CREATE TABLE order_cancellation_request (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    request_no VARCHAR(64) NOT NULL,
+    order_no VARCHAR(64) NOT NULL,
+    user_id BIGINT UNSIGNED NOT NULL,
+    village_id BIGINT UNSIGNED NOT NULL,
+    reason VARCHAR(500) NOT NULL,
+    idempotency_key VARCHAR(100) NOT NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+    handled_by BIGINT UNSIGNED NULL,
+    handled_at DATETIME(3) NULL,
+    handling_note VARCHAR(500) NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+        ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_cancel_request_no (request_no),
+    UNIQUE KEY uk_cancel_idempotency (user_id, idempotency_key),
+    KEY idx_cancel_order_status (order_no, status),
+    KEY idx_cancel_village_status (village_id, status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE order_address_change (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    change_no VARCHAR(64) NOT NULL,
+    order_no VARCHAR(64) NOT NULL,
+    village_id BIGINT UNSIGNED NOT NULL,
+    operator_user_id BIGINT UNSIGNED NOT NULL,
+    previous_receiver_name VARCHAR(100) NOT NULL,
+    previous_receiver_mobile VARCHAR(20) NOT NULL,
+    previous_province VARCHAR(50) NULL,
+    previous_city VARCHAR(50) NULL,
+    previous_district VARCHAR(50) NULL,
+    previous_address VARCHAR(500) NOT NULL,
+    new_receiver_name VARCHAR(100) NOT NULL,
+    new_receiver_mobile VARCHAR(20) NOT NULL,
+    new_province VARCHAR(50) NOT NULL,
+    new_city VARCHAR(50) NOT NULL,
+    new_district VARCHAR(50) NOT NULL,
+    new_address VARCHAR(500) NOT NULL,
+    reason VARCHAR(500) NOT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_address_change_no (change_no),
+    KEY idx_address_change_order (order_no, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

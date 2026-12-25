@@ -128,8 +128,20 @@ public class PaymentRecoveryService {
             }
             mapper.markTransactionSuccess(channelTransactionNo, "query:" + queryResult.message());
             if (mapper.markPlanPaid(paymentPlanNo) == 1) {
-                orderService.markPaid(plan.orderNo(), queryResult.amount());
-                return new RecoveryResult(paymentPlanNo, RecoveryState.RECOVERED, "渠道已成功，已恢复支付状态");
+                if (orderService.markPaid(plan.orderNo(), queryResult.amount())) {
+                    return new RecoveryResult(
+                            paymentPlanNo, RecoveryState.RECOVERED, "渠道已成功，已恢复支付状态"
+                    );
+                }
+                recordException(
+                        plan,
+                        channelTransactionNo,
+                        "LATE_PAYMENT_SUCCESS",
+                        "渠道成功时订单已取消，需人工核对退款"
+                );
+                return new RecoveryResult(
+                        paymentPlanNo, RecoveryState.UNKNOWN, "渠道成功但订单已取消，需人工核对"
+                );
             }
             recordException(plan, channelTransactionNo, "PAYMENT_STATE_CONFLICT", "渠道成功但支付计划状态更新失败");
             return new RecoveryResult(paymentPlanNo, RecoveryState.UNKNOWN, "支付状态冲突，需人工核对");
