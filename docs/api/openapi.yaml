@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.17.0
+  version: 0.21.0
   description: >-
     P1 系统健康接口与 P2/P3 已实现业务接口契约。P3 接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -833,16 +833,13 @@ paths:
   /admin/payments/recovery/expired:
     post:
       operationId: recoverExpiredPayments
-      summary: 主动核实超时支付并关单或恢复支付状态（需 payment:manage）
-      parameters:
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            default: 100
-            minimum: 1
-            maximum: 200
+      summary: 主动核实超时支付并关单或恢复支付状态（需 payment:fund:operate）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentRecoveryRequest"
       responses:
         "200":
           description: 核实结果汇总
@@ -854,7 +851,7 @@ paths:
   /admin/payments/exceptions:
     get:
       operationId: listPaymentExceptions
-      summary: 查询支付异常队列（需 payment:manage）
+      summary: 查询支付异常队列（需 payment:read）
       parameters:
         - name: status
           in: query
@@ -880,7 +877,7 @@ paths:
   /admin/payments/exceptions/{exceptionNo}/resolve:
     post:
       operationId: resolvePaymentException
-      summary: 人工处理支付异常（需 payment:manage）
+      summary: 人工处理支付异常（需 payment:fund:operate）
       parameters:
         - name: exceptionNo
           in: path
@@ -1086,7 +1083,7 @@ paths:
   /admin/payments/config-status:
     get:
       operationId: getPaymentConfigStatus
-      summary: 查询支付配置只读状态（需 payment:manage）
+      summary: 查询支付配置只读状态（需 payment:read）
       responses:
         "200":
           description: 支付配置只读状态
@@ -1094,6 +1091,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentConfigStatusResponse"
+
+  /admin/payments/merchants:
+    get:
+      operationId: listPaymentMerchants
+      summary: 查询支付商户元数据（需 payment:read）
+      parameters:
+        - name: villageId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 商户元数据列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMerchantListResponse"
+    post:
+      operationId: registerPaymentMerchantDraft
+      summary: 登记商户元数据草稿并要求记录原因（需 payment:config:manage，不激活真实支付）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMerchantRegisterRequest"
+      responses:
+        "200":
+          description: 商户草稿
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMerchantResponse"
+
+  /admin/payments/plans/{paymentPlanNo}:
+    get:
+      operationId: getPaymentPlanForAdmin
+      summary: 管理端查询支付计划及构成（需 payment:read 与数据范围）
+      parameters:
+        - name: paymentPlanNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 支付计划及构成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentPlanViewResponse"
+
+  /admin/payments/refunds/{orderNo}:
+    get:
+      operationId: listAdminRefunds
+      summary: 管理端查询订单退款构成与渠道状态（需 payment:read）
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 退款记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundOrderListResponse"
+
+  /admin/payments/reconciliation-overview:
+    get:
+      operationId: getPaymentReconciliationOverview
+      summary: 获取支付与退款只读事实入口（需 payment:read，正式对账在 TASK-P4-005 实现）
+      responses:
+        "200":
+          description: 只读事实快照，不代表正式对账结论
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentReconciliationOverviewResponse"
+
   /admin/aftersales/{no}/reissue:
     post:
       operationId: processAftersaleReissue
@@ -1288,6 +1365,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TrackingResultResponse"
+
+  /admin/logistics/config-status:
+    get:
+      operationId: getLogisticsConfigStatus
+      summary: 查看物流适配器与催件间隔配置状态（需 logistics:manage 与数据范围）
+      parameters:
+        - name: villageId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 物流配置状态，不返回任何密钥
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogisticsConfigStatusResponse"
 
   /admin/logistics/exceptions:
     get:
@@ -1668,6 +1764,63 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmptyResponse"
+
+  /payments/plans/{paymentPlanNo}:
+    get:
+      operationId: getMyPaymentPlan
+      summary: 查询本人支付计划及支付构成
+      parameters:
+        - name: paymentPlanNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 支付计划及构成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentPlanViewResponse"
+
+  /payments/refund-callback:
+    post:
+      operationId: refundCallback
+      summary: 退款渠道回调（当前仅 Sandbox 测试签名）
+      parameters:
+        - name: X-Sandbox-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+              description: "Sandbox 格式：refundNo|channelRefundNo|amount|SUCCESS|FAILED|UNKNOWN"
+      responses:
+        "200":
+          description: 退款回调已幂等处理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyResponse"
+
+  /payments/refunds/{orderNo}:
+    get:
+      operationId: listMyRefunds
+      summary: 查询本人订单退款构成与渠道状态
+      parameters:
+        - $ref: "#/components/parameters/OrderNo"
+      responses:
+        "200":
+          description: 退款记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundOrderListResponse"
 
   /aftersales:
     get:
@@ -2675,6 +2828,18 @@ components:
         amount:
           type: string
           description: 支付渠道交易号；首次与幂等重放均返回的金额字符串
+        wechatAmount:
+          type: string
+          description: 本次支付构成中的微信支付金额
+        virtualCurrencyAmount:
+          type: string
+          description: 本次支付构成中的教师虚拟币金额；P3 当前固定为 0.00
+        merchantConfigNo:
+          type: string
+          description: 支付计划固化的商户配置编号
+        compositionVersion:
+          type: string
+          description: 支付构成版本
     PaymentCreateResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"
@@ -2682,6 +2847,259 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/PaymentCreateData"
+    PaymentPlan:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        paymentPlanNo:
+          type: string
+        orderNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        villageId:
+          type: integer
+          format: int64
+        amount:
+          type: number
+        channel:
+          type: string
+        status:
+          type: string
+        merchantConfigId:
+          type: [integer, "null"]
+          format: int64
+        merchantConfigNo:
+          type: [string, "null"]
+        merchantConfigVersion:
+          type: [integer, "null"]
+        compositionVersion:
+          type: integer
+        wechatAmount:
+          type: number
+        virtualCurrencyAmount:
+          type: number
+    PaymentPlanComponent:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        paymentPlanNo:
+          type: string
+        componentNo:
+          type: integer
+        channelType:
+          type: string
+          enum: [WECHAT, TEACHER_VIRTUAL_CURRENCY]
+        amount:
+          type: number
+        accountRef:
+          type: [string, "null"]
+        merchantConfigId:
+          type: [integer, "null"]
+          format: int64
+        merchantConfigNo:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [PENDING, SUCCESS, CLOSED, FAILED]
+        externalTransactionNo:
+          type: [string, "null"]
+        resultSummary:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PaymentPlanView:
+      type: object
+      properties:
+        plan:
+          $ref: "#/components/schemas/PaymentPlan"
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentPlanComponent"
+    PaymentPlanViewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentPlanView"
+    PaymentMerchant:
+      type: object
+      properties:
+        id:
+          type: [integer, "null"]
+          format: int64
+        merchantConfigNo:
+          type: string
+        channel:
+          type: string
+          enum: [WECHAT]
+        providerMode:
+          type: string
+          enum: [SERVICE_PROVIDER, SANDBOX]
+        serviceProviderId:
+          type: string
+        merchantId:
+          type: [string, "null"]
+        subMerchantId:
+          type: [string, "null"]
+        appId:
+          type: string
+        legalEntityName:
+          type: string
+        scopeType:
+          type: string
+          enum: [VILLAGE, SANDBOX]
+        scopeId:
+          type: integer
+          format: int64
+        credentialRef:
+          type: string
+          description: 凭证系统引用，不是密钥原文
+        credentialVersion:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [DRAFT, ACTIVE, SANDBOX, DISABLED]
+        effectiveFrom:
+          type: string
+          format: date-time
+        effectiveTo:
+          type: [string, "null"]
+          format: date-time
+        version:
+          type: integer
+        createdBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PaymentMerchantResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentMerchant"
+    PaymentMerchantListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/PaymentMerchant"
+    PaymentMerchantRegisterRequest:
+      type: object
+      required:
+        - channel
+        - providerMode
+        - serviceProviderId
+        - subMerchantId
+        - appId
+        - legalEntityName
+        - scopeType
+        - scopeId
+        - credentialRef
+        - reason
+      properties:
+        channel:
+          type: string
+          enum: [WECHAT]
+        providerMode:
+          type: string
+          enum: [SERVICE_PROVIDER]
+        serviceProviderId:
+          type: string
+        merchantId:
+          type: [string, "null"]
+        subMerchantId:
+          type: string
+        appId:
+          type: string
+        legalEntityName:
+          type: string
+        scopeType:
+          type: string
+          enum: [VILLAGE]
+        scopeId:
+          type: integer
+          format: int64
+        credentialRef:
+          type: string
+          description: 凭证系统引用，不得提交密钥原文
+        credentialVersion:
+          type: [string, "null"]
+        effectiveTo:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: string
+          maxLength: 500
+          description: 商户元数据登记或变更原因，写入审计
+    RefundOrder:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        refundNo:
+          type: string
+        orderNo:
+          type: string
+        paymentPlanNo:
+          type: string
+        aftersaleNo:
+          type: [string, "null"]
+        amount:
+          type: number
+        wechatRefundAmount:
+          type: number
+        virtualCurrencyRefundAmount:
+          type: number
+        merchantConfigNo:
+          type: [string, "null"]
+        compositionVersion:
+          type: [integer, "null"]
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, UNKNOWN, SUCCESS, FAILED]
+        channelRefundNo:
+          type: [string, "null"]
+        failureReason:
+          type: [string, "null"]
+        idempotencyKey:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    RefundOrderListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/RefundOrder"
     Aftersale:
       type: object
       properties:
@@ -2914,6 +3332,10 @@ components:
           type: string
         gapCode:
           type: string
+        merchantConfigCount:
+          type: integer
+        realMerchantActivationBlocked:
+          type: boolean
     PaymentConfigStatusResponse:
       allOf:
         - $ref: "#/components/schemas/ApiResponse"
@@ -3008,6 +3430,57 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/PaymentRecoverySummary"
+    PaymentRecoveryRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 本次资金核实的操作原因，写入审计
+        limit:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 200
+          default: 100
+    PaymentReconciliationOverview:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        paymentPlanTotal:
+          type: integer
+        paymentPaidCount:
+          type: integer
+        paidWechatAmount:
+          type: number
+        paidVirtualCurrencyAmount:
+          type: number
+        refundTotalCount:
+          type: integer
+        refundSuccessCount:
+          type: integer
+        refundSuccessAmount:
+          type: number
+        refundOpenCount:
+          type: integer
+        exceptionOpenCount:
+          type: integer
+        formalReconciliationEnabled:
+          type: boolean
+        nextTask:
+          type: string
+        message:
+          type: string
+    PaymentReconciliationOverviewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentReconciliationOverview"
     PaymentException:
       type: object
       properties:
@@ -3465,6 +3938,32 @@ components:
       properties:
         handlingNote:
           type: string
+    LogisticsConfigStatus:
+      type: object
+      properties:
+        provider:
+          type: string
+        adapterConfigured:
+          type: boolean
+        providerEnabled:
+          type: boolean
+        productionActivationBlocked:
+          type: boolean
+        message:
+          type: string
+        gapCode:
+          type: string
+        urgeIntervalConfigured:
+          type: boolean
+        urgeIntervalMinutes:
+          type: [integer, "null"]
+    LogisticsConfigStatusResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/LogisticsConfigStatus"
     TrackingResult:
       type: object
       properties:

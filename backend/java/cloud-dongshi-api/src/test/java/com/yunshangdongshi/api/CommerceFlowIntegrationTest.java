@@ -8,6 +8,8 @@ import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.identity.application.IdentityProfileService;
 import com.yunshangdongshi.inventory.application.InventoryService;
 import com.yunshangdongshi.logistics.application.LogisticsService;
+import com.yunshangdongshi.logistics.application.LogisticsConfigurationService;
+import com.yunshangdongshi.logistics.persistence.PackageMapper;
 import com.yunshangdongshi.order.application.CartService;
 import com.yunshangdongshi.order.application.OrderContact;
 import com.yunshangdongshi.order.application.OrderAddressService;
@@ -21,7 +23,12 @@ import com.yunshangdongshi.order.domain.FreightQuoteView;
 import com.yunshangdongshi.order.domain.OrderRecord;
 import com.yunshangdongshi.payment.application.PaymentConfigurationService;
 import com.yunshangdongshi.payment.application.PaymentGateway;
+import com.yunshangdongshi.payment.application.PaymentMerchantService;
+import com.yunshangdongshi.payment.application.PaymentPlanQueryService;
+import com.yunshangdongshi.payment.application.PaymentReconciliationService;
 import com.yunshangdongshi.payment.application.PaymentRecoveryService;
+import com.yunshangdongshi.payment.application.PaymentRefundService;
+import com.yunshangdongshi.payment.application.RefundAllocationService;
 import com.yunshangdongshi.payment.application.PaymentService;
 import com.yunshangdongshi.product.application.ProductAdministrationService;
 import com.yunshangdongshi.product.application.ProductDictionaryService;
@@ -124,7 +131,22 @@ class CommerceFlowIntegrationTest {
     private PaymentGateway paymentGateway;
 
     @Autowired
+    private PaymentMerchantService paymentMerchantService;
+
+    @Autowired
+    private PaymentPlanQueryService paymentPlanQueryService;
+
+    @Autowired
+    private PaymentRefundService paymentRefundService;
+
+    @Autowired
+    private RefundAllocationService refundAllocationService;
+
+    @Autowired
     private PaymentRecoveryService paymentRecoveryService;
+
+    @Autowired
+    private PaymentReconciliationService paymentReconciliationService;
 
     @Autowired
     private AftersaleService aftersaleService;
@@ -134,6 +156,12 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private LogisticsService logisticsService;
+
+    @Autowired
+    private LogisticsConfigurationService logisticsConfigurationService;
+
+    @Autowired
+    private PackageMapper packageMapper;
 
     @Autowired
     private ReviewService reviewService;
@@ -593,6 +621,15 @@ class CommerceFlowIntegrationTest {
         assertNotNull(planNo);
         assertNotNull(channelTransactionNo);
         assertEquals("26.00", created.get("amount"));
+        assertEquals("26.00", created.get("wechatAmount"));
+        assertEquals("0.00", created.get("virtualCurrencyAmount"));
+        assertEquals("SANDBOX-MERCHANT", created.get("merchantConfigNo"));
+        assertEquals("1", created.get("compositionVersion"));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM payment_plan_component WHERE payment_plan_no = ? "
+                        + "AND channel_type = 'WECHAT' AND status = 'PENDING' AND amount = 26.00",
+                planNo
+        ));
 
         Map<String, String> replay = paymentService.createPayment(buyerId, order.getOrderNo(), "pay-key-1");
         assertEquals(planNo, replay.get("paymentPlanNo"));
@@ -635,6 +672,11 @@ class CommerceFlowIntegrationTest {
         assertEquals("SUCCESS", scalarString(
                 "SELECT status FROM payment_transaction WHERE channel_transaction_no = ?", channelTransactionNo
         ));
+        assertEquals("SUCCESS", scalarString(
+                "SELECT status FROM payment_plan_component "
+                        + "WHERE payment_plan_no = ? AND channel_type = 'WECHAT'",
+                planNo
+        ));
         var items = orderService.listItemsForUser(buyerId, order.getOrderNo());
         assertEquals(1, items.size());
         assertEquals("平远脐橙", items.get(0).getProductName());
@@ -666,11 +708,30 @@ class CommerceFlowIntegrationTest {
 
         paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "refund-key-1");
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_order WHERE order_no = ? "
+                        + "AND wechat_refund_amount = 13.00 "
+                        + "AND virtual_currency_refund_amount = 0.00 "
+                        + "AND merchant_config_no = 'SANDBOX-MERCHANT' AND status = 'SUCCESS'",
+                order.getOrderNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_transaction WHERE refund_no = ("
+                        + "SELECT refund_no FROM refund_order WHERE order_no = ? AND idempotency_key = ?"
+                        + ") AND status = 'SUCCESS' AND amount = 13.00",
+                order.getOrderNo(), "refund-key-1"
+        ));
         assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
         assertEquals("PART_REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
 
         paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "refund-key-1");
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_transaction WHERE refund_no = ("
+                        + "SELECT refund_no FROM refund_order WHERE order_no = ? AND idempotency_key = ?"
+                        + ")",
+                order.getOrderNo(), "refund-key-1"
+        ));
         assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
 
         BusinessException keyConflict = assertThrows(BusinessException.class,
@@ -692,6 +753,110 @@ class CommerceFlowIntegrationTest {
                 () -> paymentService.refund(order.getOrderNo(), new BigDecimal("0.01"), "refund-key-4"));
         assertEquals(ErrorCode.CONFLICT, exhausted.errorCode());
     }
+
+    @Test
+    void refundAllocationUnknownResultAndDuplicateCallbackAreSafe() {
+        var first = refundAllocationService.allocate(
+                new BigDecimal("5.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("10.00"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO
+        );
+        assertAmount("5.00", first.wechatAmount());
+        assertAmount("0.00", first.virtualCurrencyAmount());
+        var mixed = refundAllocationService.allocate(
+                new BigDecimal("15.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("10.00"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO
+        );
+        assertAmount("10.00", mixed.wechatAmount());
+        assertAmount("5.00", mixed.virtualCurrencyAmount());
+        var remaining = refundAllocationService.allocate(
+                new BigDecimal("10.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("6.00"),
+                new BigDecimal("2.00")
+        );
+        assertAmount("4.00", remaining.wechatAmount());
+        assertAmount("6.00", remaining.virtualCurrencyAmount());
+        BusinessException overComposition = assertThrows(BusinessException.class,
+                () -> refundAllocationService.allocate(
+                        new BigDecimal("13.00"),
+                        new BigDecimal("10.00"),
+                        new BigDecimal("10.00"),
+                        new BigDecimal("6.00"),
+                        new BigDecimal("2.00")
+                ));
+        assertEquals(ErrorCode.CONFLICT, overComposition.errorCode());
+
+        OrderRecord order = createPaidOrder(1, "order-refund-unknown", "pay-refund-unknown");
+        String planNo = scalarString(
+                "SELECT payment_plan_no FROM payment_plan WHERE order_no = ?",
+                order.getOrderNo()
+        );
+        jdbcTemplate.update("""
+                INSERT INTO refund_order(
+                    refund_no, order_no, payment_plan_no, amount,
+                    wechat_refund_amount, virtual_currency_refund_amount,
+                    merchant_config_no, composition_version, status, idempotency_key
+                ) VALUES (
+                    'RFD-UNKNOWN-TEST', ?, ?, 5.00, 5.00, 0.00,
+                    'SANDBOX-MERCHANT', 1, 'PENDING', 'refund-unknown-test'
+                )
+                """, order.getOrderNo(), planNo);
+        jdbcTemplate.update("""
+                INSERT INTO refund_transaction(
+                    attempt_no, refund_no, channel, merchant_config_no, amount, status
+                ) VALUES (
+                    'RFT-UNKNOWN-TEST', 'RFD-UNKNOWN-TEST', 'WECHAT',
+                    'SANDBOX-MERCHANT', 5.00, 'PENDING'
+                )
+                """);
+
+        paymentRefundService.applyChannelResult(
+                "RFD-UNKNOWN-TEST",
+                "RFT-UNKNOWN-TEST",
+                "CH-REFUND-UNKNOWN",
+                PaymentGateway.RefundState.UNKNOWN,
+                "渠道退款结果超时未知"
+        );
+        assertEquals("UNKNOWN", scalarString(
+                "SELECT status FROM refund_order WHERE refund_no = 'RFD-UNKNOWN-TEST'"
+        ));
+        assertEquals("UNKNOWN", scalarString(
+                "SELECT status FROM refund_transaction WHERE attempt_no = 'RFT-UNKNOWN-TEST'"
+        ));
+        assertAmount("0.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM payment_exception WHERE order_no = ? "
+                        + "AND exception_type = 'REFUND_RESULT_UNKNOWN' AND status = 'OPEN'",
+                order.getOrderNo()
+        ));
+
+        String payload = "RFD-UNKNOWN-TEST|CH-REFUND-UNKNOWN|5.00|SUCCESS";
+        var settled = paymentRefundService.callback(payload, "sandbox-valid");
+        assertEquals("SUCCESS", settled.status());
+        assertAmount("5.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertEquals("PART_REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
+        assertEquals("SUCCESS", scalarString(
+                "SELECT status FROM refund_transaction WHERE attempt_no = 'RFT-UNKNOWN-TEST'"
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_callback_record WHERE refund_no = 'RFD-UNKNOWN-TEST'"
+        ));
+
+        var replay = paymentRefundService.callback(payload, "sandbox-valid");
+        assertEquals("SUCCESS", replay.status());
+        assertAmount("5.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_callback_record WHERE refund_no = 'RFD-UNKNOWN-TEST'"
+        ));
+    }
+
     @Test
     void aftersaleSupportsReissueExchangeCompensationAndUserConfirm() {
         OrderRecord orderReissue = createPaidOrder(2, "order-reissue-1", "pay-reissue-1");
@@ -882,6 +1047,10 @@ class CommerceFlowIntegrationTest {
                 "SELECT status FROM aftersale_case WHERE aftersale_no = ?", record.getAftersaleNo()
         ));
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
+        assertEquals(record.getAftersaleNo(), scalarString(
+                "SELECT aftersale_no FROM refund_order WHERE order_no = ?",
+                order.getOrderNo()
+        ));
         assertAmount("10.00", orderService.get(order.getOrderNo()).getRefundedAmount());
 
         aftersaleService.processRefund(
@@ -1198,9 +1367,35 @@ class CommerceFlowIntegrationTest {
                 ));
         assertEquals(ErrorCode.CONFLICT, resolveAgain.errorCode());
 
+        jdbcTemplate.update("""
+                INSERT INTO sys_config(
+                    scope_type, scope_id, config_key, config_type,
+                    config_value, version, status, updated_by
+                ) VALUES (
+                    'PLATFORM', 0, 'logistics.urge_interval_minutes', 'NUMBER',
+                    '10', 1, 'ACTIVE', ?
+                )
+                """, adminId);
+        var logisticsStatus = logisticsConfigurationService.status(adminId, villageOne);
+        assertEquals("unavailable", logisticsStatus.provider());
+        assertFalse(logisticsStatus.providerEnabled());
+        assertTrue(logisticsStatus.productionActivationBlocked());
+        assertEquals("GAP-015", logisticsStatus.gapCode());
+        assertTrue(logisticsStatus.urgeIntervalConfigured());
+        assertEquals(10, logisticsStatus.urgeIntervalMinutes());
+        BusinessException statusDenied = assertThrows(BusinessException.class,
+                () -> logisticsConfigurationService.status(buyerId, villageOne));
+        assertEquals(ErrorCode.FORBIDDEN, statusDenied.errorCode());
+
         var urge = logisticsService.createUrge(buyerId, order.getOrderNo(), pkgOne);
         assertEquals("PENDING", urge.getStatus());
         assertEquals("CREATED", urge.getLogisticsStatus());
+        BusinessException tooSoon = assertThrows(BusinessException.class,
+                () -> logisticsService.createUrge(
+                        buyerId, order.getOrderNo(), pkgTwo
+                ));
+        assertEquals(ErrorCode.CONFLICT, tooSoon.errorCode());
+        assertTrue(tooSoon.getMessage().contains("催件过于频繁"));
         BusinessException foreignUrge = assertThrows(BusinessException.class,
                 () -> logisticsService.createUrge(otherUserId, order.getOrderNo(), pkgOne));
         assertEquals(ErrorCode.NOT_FOUND, foreignUrge.errorCode());
@@ -1244,9 +1439,23 @@ class CommerceFlowIntegrationTest {
         assertEquals(ErrorCode.CONFLICT, error.errorCode());
         assertEquals("物流查询服务尚未配置", error.getMessage());
         assertEquals(0, count("SELECT COUNT(*) FROM logistics_tracking WHERE package_no = ?", packageNo));
+        packageMapper.tracking(packageNo, "IN_TRANSIT", "包裹运输中", "a".repeat(64));
+        packageMapper.tracking(packageNo, "IN_TRANSIT", "包裹运输中", "a".repeat(64));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM logistics_tracking WHERE package_no = ?", packageNo
+        ));
         assertEquals("CREATED", scalarString(
                 "SELECT status FROM shipment_package WHERE package_no = ?", packageNo
         ));
+
+        var firstUrge = logisticsService.createUrge(
+                buyerId, order.getOrderNo(), packageNo
+        );
+        var secondUrge = logisticsService.createUrge(
+                buyerId, order.getOrderNo(), packageNo
+        );
+        assertEquals("PENDING", firstUrge.getStatus());
+        assertEquals("PENDING", secondUrge.getStatus());
     }
     @Test
     void pendingOrderCancelReleasesStockAndPaidOrderIsNotCancelled() {
@@ -1546,12 +1755,111 @@ class CommerceFlowIntegrationTest {
         ));
 
         BusinessException recoverDenied = assertThrows(BusinessException.class,
-                () -> paymentRecoveryService.verifyExpiredPayments(buyerId, 100));
+                () -> paymentRecoveryService.verifyExpiredPayments(buyerId, 100, "越权核实"));
         assertEquals(ErrorCode.FORBIDDEN, recoverDenied.errorCode());
-        var summary = paymentRecoveryService.verifyExpiredPayments(adminId, 100);
+        var summary = paymentRecoveryService.verifyExpiredPayments(
+                adminId, 100, "核实超时支付"
+        );
         assertEquals(1, summary.checked());
         assertEquals(1, summary.pending());
     }
+
+    @Test
+    void merchantMetadataIsDraftOnlyAndPaymentCompositionIsQueryable() {
+        var first = paymentMerchantService.registerDraft(
+                adminId,
+                new PaymentMerchantService.MerchantCommand(
+                        "WECHAT",
+                        "SERVICE_PROVIDER",
+                        "SP-001",
+                        "MCH-001",
+                        "SUB-001",
+                        "wx-app-001",
+                        "东石村经营主体",
+                        "VILLAGE",
+                        villageOne,
+                        "vault://payment/dongshi/wechat-v1",
+                        "v1",
+                        null,
+                        "登记首个商户草稿"
+                )
+        );
+        assertEquals("DRAFT", first.status());
+        assertEquals(1, first.version());
+        assertEquals("vault://payment/dongshi/wechat-v1", first.credentialRef());
+        var second = paymentMerchantService.registerDraft(
+                adminId,
+                new PaymentMerchantService.MerchantCommand(
+                        "WECHAT",
+                        "SERVICE_PROVIDER",
+                        "SP-001",
+                        "MCH-001",
+                        "SUB-001",
+                        "wx-app-001",
+                        "东石村经营主体",
+                        "VILLAGE",
+                        villageOne,
+                        "vault://payment/dongshi/wechat-v2",
+                        "v2",
+                        null,
+                        "登记第二个商户草稿"
+                )
+        );
+        assertEquals(2, second.version());
+        assertEquals("DRAFT", second.status());
+        assertEquals(2, paymentMerchantService.list(adminId, villageOne).size());
+        BusinessException buyerDenied = assertThrows(BusinessException.class,
+                () -> paymentMerchantService.list(buyerId, villageOne));
+        assertEquals(ErrorCode.FORBIDDEN, buyerDenied.errorCode());
+        BusinessException missingSubMerchant = assertThrows(BusinessException.class,
+                () -> paymentMerchantService.registerDraft(
+                        adminId,
+                        new PaymentMerchantService.MerchantCommand(
+                                "WECHAT", "SERVICE_PROVIDER", "SP-001", null,
+                                " ", "wx-app-001", "东石村经营主体",
+                                "VILLAGE", villageOne, "vault://ref", "v1", null,
+                                "无效商户草稿测试"
+                        )
+                ));
+        assertEquals(ErrorCode.BAD_REQUEST, missingSubMerchant.errorCode());
+
+        var configStatus = paymentConfigurationService.status(adminId);
+        assertEquals(2, configStatus.merchantConfigCount());
+        assertTrue(configStatus.realMerchantActivationBlocked());
+        assertFalse(configStatus.realPaymentEnabled());
+
+        OrderRecord order = createOrder(2, "order-payment-composition");
+        Map<String, String> created = paymentService.createPayment(
+                buyerId, order.getOrderNo(), "pay-composition-key"
+        );
+        String planNo = created.get("paymentPlanNo");
+        assertEquals("SANDBOX-MERCHANT", created.get("merchantConfigNo"));
+        assertEquals("26.00", created.get("wechatAmount"));
+        assertEquals("0.00", created.get("virtualCurrencyAmount"));
+        assertEquals("SANDBOX-MERCHANT", scalarString(
+                "SELECT merchant_config_no FROM payment_plan WHERE payment_plan_no = ?",
+                planNo
+        ));
+
+        var buyerPlan = paymentPlanQueryService.getForUser(buyerId, planNo);
+        assertEquals(1, buyerPlan.components().size());
+        assertEquals("WECHAT", buyerPlan.components().get(0).channelType());
+        assertAmount("26.00", buyerPlan.components().get(0).amount());
+        assertEquals("PENDING", buyerPlan.components().get(0).status());
+        assertEquals(1, paymentPlanQueryService.getForAdmin(adminId, planNo).components().size());
+        BusinessException foreignPlan = assertThrows(BusinessException.class,
+                () -> paymentPlanQueryService.getForUser(otherUserId, planNo));
+        assertEquals(ErrorCode.NOT_FOUND, foreignPlan.errorCode());
+
+        paymentService.callback(
+                created.get("channelTransactionNo") + "|26.00|SUCCESS",
+                "sandbox-valid"
+        );
+        assertEquals("SUCCESS", paymentPlanQueryService.getForUser(
+                buyerId, planNo
+        ).components().get(0).status());
+    }
+
     @Test
     void paymentConfigurationStatusIsReadOnlyAndPermissionControlled() {
         var status = paymentConfigurationService.status(adminId);
@@ -1565,6 +1873,105 @@ class CommerceFlowIntegrationTest {
                 () -> paymentConfigurationService.status(buyerId));
         assertEquals(ErrorCode.FORBIDDEN, denied.errorCode());
     }
+
+    @Test
+    void paymentPermissionsAreSeparatedAndSensitiveActionsAreAudited() {
+        OrderRecord order = createPaidOrder(1, "order-payment-permission", "pay-payment-permission");
+        long technicalUserId = insertUser("USR-PAYMENT-TECH");
+        grantPlatformPermissions(
+                technicalUserId,
+                "PAYMENT_TECH_ROLE",
+                "payment:read",
+                "payment:config:manage"
+        );
+
+        var merchant = paymentMerchantService.registerDraft(
+                technicalUserId,
+                new PaymentMerchantService.MerchantCommand(
+                        "WECHAT",
+                        "SERVICE_PROVIDER",
+                        "SP-TECH",
+                        "MCH-TECH",
+                        "SUB-TECH",
+                        "wx-technical-app",
+                        "东石村技术维护主体",
+                        "VILLAGE",
+                        villageOne,
+                        "vault://payment/technical-draft",
+                        "v1",
+                        null,
+                        "技术维护登记商户草稿"
+                )
+        );
+        assertEquals("DRAFT", merchant.status());
+        assertEquals(1, count(
+                """
+                SELECT COUNT(*) FROM audit_event
+                WHERE operator_user_id = ? AND action_code = 'REGISTER_MERCHANT_DRAFT'
+                  AND object_id = ? AND reason = '技术维护登记商户草稿'
+                """,
+                technicalUserId,
+                merchant.merchantConfigNo()
+        ));
+        assertEquals("sandbox", paymentConfigurationService.status(technicalUserId).provider());
+
+        jdbcTemplate.update("""
+                INSERT INTO payment_exception(
+                    exception_no, order_no, exception_type, payload, status
+                ) VALUES (
+                    'PEX-PERMISSION-TEST', ?, 'LATE_PAYMENT_SUCCESS',
+                    '渠道成功但订单状态需人工核对', 'OPEN'
+                )
+                """, order.getOrderNo());
+        assertEquals(1, paymentRecoveryService.listExceptions(
+                technicalUserId, "OPEN", 50
+        ).size());
+
+        BusinessException recoveryDenied = assertThrows(BusinessException.class,
+                () -> paymentRecoveryService.verifyExpiredPayments(
+                        technicalUserId, 100, "技术维护越权核实"
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, recoveryDenied.errorCode());
+        BusinessException resolveDenied = assertThrows(BusinessException.class,
+                () -> paymentRecoveryService.resolveException(
+                        technicalUserId, "PEX-PERMISSION-TEST", "技术维护越权处置"
+                ));
+        assertEquals(ErrorCode.FORBIDDEN, resolveDenied.errorCode());
+
+        var overview = paymentReconciliationService.overview(technicalUserId);
+        assertEquals(1, overview.paymentPlanTotal());
+        assertEquals(1, overview.paymentPaidCount());
+        assertAmount("16.00", overview.paidWechatAmount());
+        assertFalse(overview.formalReconciliationEnabled());
+        assertEquals("TASK-P4-005", overview.nextTask());
+        assertEquals(1, overview.exceptionOpenCount());
+
+        var summary = paymentRecoveryService.verifyExpiredPayments(
+                adminId, 100, "资金操作人员核实超时支付"
+        );
+        assertEquals(0, summary.checked());
+        paymentRecoveryService.resolveException(
+                adminId, "PEX-PERMISSION-TEST", "资金操作人员核对完成"
+        );
+        assertEquals(1, count(
+                """
+                SELECT COUNT(*) FROM audit_event
+                WHERE operator_user_id = ? AND action_code = 'VERIFY_EXPIRED_PAYMENTS'
+                  AND reason = '资金操作人员核实超时支付'
+                """,
+                adminId
+        ));
+        assertEquals(1, count(
+                """
+                SELECT COUNT(*) FROM audit_event
+                WHERE operator_user_id = ? AND action_code = 'RESOLVE_PAYMENT_EXCEPTION'
+                  AND object_id = 'PEX-PERMISSION-TEST'
+                  AND reason = '资金操作人员核对完成'
+                """,
+                adminId
+        ));
+    }
+
     @Test
     void productDictionaryManagesCategoriesTagsAndSensitiveWords() {
         ProductCategoryRecord category = productDictionaryService.createCategory(
@@ -2123,9 +2530,13 @@ class CommerceFlowIntegrationTest {
         jdbcTemplate.update("DELETE FROM aftersale_evidence");
         jdbcTemplate.update("DELETE FROM aftersale_case");
         jdbcTemplate.update("DELETE FROM payment_exception");
+        jdbcTemplate.update("DELETE FROM refund_callback_record");
+        jdbcTemplate.update("DELETE FROM refund_transaction");
         jdbcTemplate.update("DELETE FROM refund_order");
         jdbcTemplate.update("DELETE FROM payment_transaction");
+        jdbcTemplate.update("DELETE FROM payment_plan_component");
         jdbcTemplate.update("DELETE FROM payment_plan");
+        jdbcTemplate.update("DELETE FROM payment_merchant_config");
         jdbcTemplate.update("DELETE FROM order_address_change");
         jdbcTemplate.update("DELETE FROM order_cancellation_request");
         jdbcTemplate.update("DELETE FROM order_status_history");
@@ -2191,6 +2602,35 @@ class CommerceFlowIntegrationTest {
                 INSERT INTO org_role_permission(role_id, permission_id)
                 SELECT ?, id FROM org_permission
                 """, roleId);
+        jdbcTemplate.update("""
+                INSERT INTO org_user_role(user_id, role_id, granted_by, effective_from, status)
+                VALUES (?, ?, ?, ?, 'ACTIVE')
+                """, userId, roleId, userId, effectiveFrom());
+        jdbcTemplate.update("""
+                INSERT INTO org_data_scope(
+                    subject_type, subject_id, scope_type, permission_code, effect, effective_from
+                ) VALUES ('USER', ?, 'PLATFORM', NULL, 'ALLOW', ?)
+                """, userId, effectiveFrom());
+    }
+
+    private void grantPlatformPermissions(
+            long userId,
+            String roleCode,
+            String... permissionCodes
+    ) {
+        jdbcTemplate.update("""
+                INSERT INTO org_role(role_code, role_name, status)
+                VALUES (?, ?, 'ACTIVE')
+                """, roleCode, roleCode);
+        Long roleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM org_role WHERE role_code = ?", Long.class, roleCode
+        );
+        for (String permissionCode : permissionCodes) {
+            jdbcTemplate.update("""
+                    INSERT INTO org_role_permission(role_id, permission_id)
+                    SELECT ?, id FROM org_permission WHERE permission_code = ?
+                    """, roleId, permissionCode);
+        }
         jdbcTemplate.update("""
                 INSERT INTO org_user_role(user_id, role_id, granted_by, effective_from, status)
                 VALUES (?, ?, ?, ?, 'ACTIVE')

@@ -149,7 +149,9 @@ public class AftersaleService {
         if (amount.compareTo(item.getSubtotal()) > 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "退款金额超过售后商品可退金额");
         }
-        paymentService.refund(record.getOrderNo(), amount, idempotencyKey);
+        paymentService.refund(
+                record.getOrderNo(), record.getAftersaleNo(), amount, idempotencyKey
+        );
         if (mapper.complete(
                 aftersaleNo, "RETURN_REFUND", "退货退款完成",
                 null, null, null, null, operatorUserId
@@ -210,7 +212,9 @@ public class AftersaleService {
         if (amount.compareTo(item.getSubtotal()) > 0) {
             throw new BusinessException(ErrorCode.CONFLICT, "补偿金额超过售后商品可退金额");
         }
-        paymentService.refund(record.getOrderNo(), amount, idempotencyKey);
+        paymentService.refund(
+                record.getOrderNo(), record.getAftersaleNo(), amount, idempotencyKey
+        );
         String summary = isBlank(remark) ? negotiatedResult.trim() : negotiatedResult.trim() + "；" + remark.trim();
         if (mapper.complete(
                 aftersaleNo, "COMPENSATION", summary,

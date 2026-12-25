@@ -1,4 +1,8 @@
 import { request } from '../../services/request'
+import {
+  beginIdempotency,
+  completeIdempotency,
+} from '../../services/idempotency'
 
 interface Order {
   orderNo: string
@@ -6,10 +10,6 @@ interface Order {
   orderStatus: string
   paymentStatus: string
   deliveryStatus: string
-}
-
-function idempotencyKey(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -94,12 +94,15 @@ Page({
     })
   },
   async submitPaidCancellation(orderNo: string, reason: string) {
+    const scope = `order-paid-cancel:${orderNo}`
+    const idempotencyKey = beginIdempotency(scope, { orderNo, reason })
     try {
       await request(`/orders/${orderNo}/cancellation-requests`, {
         method: 'POST',
         data: { reason },
-        header: { 'Idempotency-Key': idempotencyKey('cancel') },
+        header: { 'Idempotency-Key': idempotencyKey },
       })
+      completeIdempotency(scope, idempotencyKey)
       wx.showToast({ title: '申请已提交', icon: 'success' })
       await this.onShow()
     } catch (error) {

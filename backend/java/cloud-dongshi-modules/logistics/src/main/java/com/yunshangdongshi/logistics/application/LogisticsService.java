@@ -14,7 +14,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,6 +29,7 @@ public class LogisticsService {
     private final OrderService orderService;
     private final LogisticsGateway gateway;
     private final PermissionService permissionService;
+    private final LogisticsUrgePolicy urgePolicy;
     private final TransactionTemplate transactionTemplate;
 
     public LogisticsService(
@@ -33,6 +38,7 @@ public class LogisticsService {
             OrderService orderService,
             LogisticsGateway gateway,
             PermissionService permissionService,
+            LogisticsUrgePolicy urgePolicy,
             PlatformTransactionManager transactionManager
     ) {
         this.mapper = mapper;
@@ -40,6 +46,7 @@ public class LogisticsService {
         this.orderService = orderService;
         this.gateway = gateway;
         this.permissionService = permissionService;
+        this.urgePolicy = urgePolicy;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -70,8 +77,7 @@ public class LogisticsService {
     @Transactional
     public LogisticsGateway.TrackingResult refresh(String packageNo, String carrier, String trackingNo) {
         var result = gateway.query(carrier, trackingNo);
-        mapper.tracking(packageNo, result.status(), result.summary());
-        mapper.updateStatus(packageNo, result.status());
+        storeTracking(packageNo, result);
         return result;
     }
 
@@ -85,8 +91,7 @@ public class LogisticsService {
         try {
             var result = gateway.query(pkg.getCarrierCode(), pkg.getTrackingNo());
             transactionTemplate.executeWithoutResult(status -> {
-                mapper.tracking(packageNo, result.status(), result.summary());
-                mapper.updateStatus(packageNo, result.status());
+                storeTracking(packageNo, result);
             });
             return result;
         } catch (RuntimeException exception) {
@@ -172,6 +177,10 @@ public class LogisticsService {
             normalizedPackageNo = pkg.getPackageNo();
             logisticsStatus = pkg.getStatus();
         }
+        urgePolicy.assertAllowed(
+                operationsMapper.selectLatestUrgeAt(userId, orderNo),
+                LocalDateTime.now(ZoneOffset.UTC)
+        );
         LogisticsUrgeRecord urge = new LogisticsUrgeRecord();
         urge.setUrgeNo("URG-" + UUID.randomUUID());
         urge.setOrderNo(orderNo);
@@ -249,6 +258,25 @@ public class LogisticsService {
                                 .toList()
                 ))
                 .toList();
+    }
+
+    private void storeTracking(String packageNo, LogisticsGateway.TrackingResult result) {
+        String digest = trackingDigest(result.status(), result.summary());
+        mapper.tracking(packageNo, result.status(), result.summary(), digest);
+        mapper.updateStatus(packageNo, result.status());
+    }
+
+    private String trackingDigest(String status, String summary) {
+        try {
+            String value = (status == null ? "" : status)
+                    + "\n" + (summary == null ? "" : summary);
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256")
+                            .digest(value.getBytes(StandardCharsets.UTF_8))
+            );
+        } catch (Exception exception) {
+            throw new IllegalStateException("SHA-256 unavailable", exception);
+        }
     }
 
     private int normalizeLimit(int limit) {

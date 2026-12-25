@@ -6,6 +6,7 @@
     <dependencies>
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-common</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-order</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-system</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.baomidou</groupId><artifactId>mybatis-plus-spring-boot4-starter</artifactId><version>${mybatis-plus.version}</version></dependency>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
         <dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-core</artifactId></dependency>

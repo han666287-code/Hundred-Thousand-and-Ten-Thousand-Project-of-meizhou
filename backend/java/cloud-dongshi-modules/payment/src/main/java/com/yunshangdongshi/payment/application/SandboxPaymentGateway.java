@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnProperty(name = "app.payment.provider", havingValue = "sandbox")
 public class SandboxPaymentGateway implements PaymentGateway {
     private final Map<String, SandboxState> states = new ConcurrentHashMap<>();
+    private final Map<String, SandboxRefundState> refundStates = new ConcurrentHashMap<>();
 
     @Override
     public CreatedPayment create(String orderNo, BigDecimal amount) {
@@ -21,6 +22,22 @@ public class SandboxPaymentGateway implements PaymentGateway {
                 "channel", "WECHAT_SANDBOX",
                 "channelTransactionNo", channelNo,
                 "amount", amount.toPlainString()
+        ));
+    }
+
+    @Override
+    public CreatedPayment create(CreateCommand command) {
+        String channelNo = "SBX-" + UUID.randomUUID();
+        states.put(
+                channelNo,
+                new SandboxState(PaymentState.PENDING, command.amount())
+        );
+        return new CreatedPayment(channelNo, Map.of(
+                "channel", "WECHAT_SANDBOX",
+                "channelTransactionNo", channelNo,
+                "amount", command.amount().toPlainString(),
+                "merchantConfigNo", command.merchant().merchantConfigNo(),
+                "subMerchantId", command.merchant().subMerchantId()
         ));
     }
 
@@ -47,7 +64,35 @@ public class SandboxPaymentGateway implements PaymentGateway {
 
     @Override
     public RefundResult refund(String refundNo, BigDecimal amount) {
-        return new RefundResult("SBX-RFD-" + UUID.randomUUID(), true);
+        return new RefundResult(
+                "SBX-RFD-" + UUID.randomUUID(),
+                RefundState.SUCCESS,
+                "沙箱退款成功"
+        );
+    }
+
+    @Override
+    public RefundResult refund(RefundCommand command) {
+        String channelRefundNo = "SBX-RFD-" + UUID.randomUUID();
+        refundStates.put(
+                command.refundNo(),
+                new SandboxRefundState(channelRefundNo, command.amount(), RefundState.SUCCESS)
+        );
+        return new RefundResult(channelRefundNo, RefundState.SUCCESS, "沙箱退款成功");
+    }
+
+    @Override
+    public RefundCallback verifyRefundCallback(String payload, String signature) {
+        if (!"sandbox-valid".equals(signature)) {
+            throw new IllegalArgumentException("invalid signature");
+        }
+        String[] values = payload.split("\\|");
+        if (values.length < 4) {
+            throw new IllegalArgumentException("invalid refund callback payload");
+        }
+        RefundState state = RefundState.valueOf(values[3]);
+        BigDecimal amount = new BigDecimal(values[2]);
+        return new RefundCallback(values[0], values[1], amount, state);
     }
 
     @Override
@@ -73,5 +118,12 @@ public class SandboxPaymentGateway implements PaymentGateway {
     }
 
     private record SandboxState(PaymentState state, BigDecimal amount) {
+    }
+
+    private record SandboxRefundState(
+            String channelRefundNo,
+            BigDecimal amount,
+            RefundState state
+    ) {
     }
 }

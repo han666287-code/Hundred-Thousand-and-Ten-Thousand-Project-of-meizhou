@@ -1,4 +1,8 @@
 import { accessToken, clearSession, refreshToken, saveTokens } from './session'
+import {
+  retryDelayMs,
+  shouldRetryTransient,
+} from './retry-policy'
 
 const API_BASE_URL = resolveApiBaseUrl()
 
@@ -28,18 +32,43 @@ interface RequestOptions {
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const requestId = headerValue(options.header, 'X-Request-Id')
+    || `mini-${Date.now()}-${Math.random().toString(16).slice(2, 12)}`
   try {
-    return await send<T>(path, options)
+    return await sendWithRetry<T>(path, options, requestId)
   } catch (error) {
     if (isUnauthorized(error) && refreshToken() && !path.includes('/auth/')) {
       await refreshAccessToken()
-      return send<T>(path, options)
+      return sendWithRetry<T>(path, options, requestId)
     }
     throw error
   }
 }
 
-function send<T>(path: string, options: RequestOptions): Promise<T> {
+async function sendWithRetry<T>(
+  path: string,
+  options: RequestOptions,
+  requestId: string,
+): Promise<T> {
+  let retry = 0
+  while (true) {
+    try {
+      return await send<T>(path, options, requestId)
+    } catch (error) {
+      if (!canRetryTransient(error, options, retry)) {
+        throw error
+      }
+      await wait(retryDelayMs(retry + 1))
+      retry += 1
+    }
+  }
+}
+
+function send<T>(
+  path: string,
+  options: RequestOptions,
+  requestId: string,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     const authenticated = options.authenticated !== false
     wx.request<ApiEnvelope<T>>({
@@ -49,6 +78,8 @@ function send<T>(path: string, options: RequestOptions): Promise<T> {
       timeout: 15_000,
       header: {
         'Content-Type': 'application/json',
+        'X-Client-Version': '0.2.0',
+        'X-Request-Id': requestId,
         ...(authenticated && accessToken()
           ? { Authorization: `Bearer ${accessToken()}` }
           : {}),
@@ -63,6 +94,49 @@ function send<T>(path: string, options: RequestOptions): Promise<T> {
       },
       fail: reject,
     })
+  })
+}
+
+function canRetryTransient(
+  error: unknown,
+  options: RequestOptions,
+  retryCount: number,
+): boolean {
+  const statusCode = errorStatus(error)
+  return shouldRetryTransient(
+    options.method,
+    headerValue(options.header, 'Idempotency-Key') || undefined,
+    retryCount,
+    statusCode,
+  )
+}
+
+function errorStatus(error: unknown): number | null {
+  if (typeof error === 'object' && error !== null && 'statusCode' in error) {
+    const statusCode = (error as { statusCode?: unknown }).statusCode
+    if (typeof statusCode === 'number') {
+      return statusCode
+    }
+  }
+  return null
+}
+
+function headerValue(
+  headers: Record<string, string> | undefined,
+  name: string,
+): string {
+  if (!headers) {
+    return ''
+  }
+  const target = name.toLowerCase()
+  const matched = Object.entries(headers)
+    .find(([key]) => key.toLowerCase() === target)
+  return matched?.[1]?.trim() ?? ''
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds)
   })
 }
 

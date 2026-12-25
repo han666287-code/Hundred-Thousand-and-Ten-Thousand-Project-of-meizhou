@@ -32,7 +32,7 @@ class MySqlFlywayMigrationTest {
         assertTrue(result.success);
         var current = flyway.info().current();
         assertNotNull(current);
-        assertEquals("18", current.getVersion().getVersion());
+        assertEquals("22", current.getVersion().getVersion());
     }
 }
 

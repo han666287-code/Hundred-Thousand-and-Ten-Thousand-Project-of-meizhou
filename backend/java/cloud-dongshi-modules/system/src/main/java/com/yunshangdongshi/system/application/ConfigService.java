@@ -35,6 +35,10 @@ public class ConfigService {
         return mapper.select(scopeType, scopeId);
     }
 
+    public List<ConfigRecord> platformValues() {
+        return mapper.select("PLATFORM", null);
+    }
+
     @Transactional
     public void upsert(long userId, ConfigRecord input) {
         PermissionServiceTarget target = target(input.scopeType(), input.scopeId());

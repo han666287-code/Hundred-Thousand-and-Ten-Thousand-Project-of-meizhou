@@ -1,5 +1,6 @@
 import { request } from '../../services/request'
 import { saveTokens } from '../../services/session'
+import { clearIdempotencyKeys } from '../../services/idempotency'
 
 Page({
   data: {
@@ -38,6 +39,7 @@ Page({
           authenticated: false,
         },
       )
+      clearIdempotencyKeys()
       saveTokens(result.accessToken, result.refreshToken)
       wx.navigateTo({ url: '/pages/catalog/index' })
     } catch {

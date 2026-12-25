@@ -3,6 +3,7 @@ package com.yunshangdongshi.logistics.interfaces;
 import com.yunshangdongshi.common.api.ApiResponse;
 import com.yunshangdongshi.common.request.RequestContext;
 import com.yunshangdongshi.logistics.application.LogisticsGateway;
+import com.yunshangdongshi.logistics.application.LogisticsConfigurationService;
 import com.yunshangdongshi.logistics.application.LogisticsService;
 import com.yunshangdongshi.logistics.domain.LogisticsExceptionRecord;
 import com.yunshangdongshi.logistics.domain.LogisticsUrgeRecord;
@@ -15,9 +16,27 @@ import java.util.List;
 @RequestMapping("/api/v1/admin")
 public class AdminLogisticsController {
     private final LogisticsService service;
+    private final LogisticsConfigurationService configurationService;
 
-    public AdminLogisticsController(LogisticsService service) {
+    public AdminLogisticsController(
+            LogisticsService service,
+            LogisticsConfigurationService configurationService
+    ) {
         this.service = service;
+        this.configurationService = configurationService;
+    }
+
+    @GetMapping("/logistics/config-status")
+    public ApiResponse<LogisticsConfigurationService.LogisticsConfigStatus> configStatus(
+            Authentication auth,
+            @RequestParam(required = false) Long villageId
+    ) {
+        return ApiResponse.success(
+                configurationService.status(
+                        Long.parseLong(auth.getName()), villageId
+                ),
+                RequestContext.currentRequestId()
+        );
     }
 
     @GetMapping("/orders/{orderNo}/packages")

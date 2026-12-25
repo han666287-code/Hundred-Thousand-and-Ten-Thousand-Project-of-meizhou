@@ -2,6 +2,10 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { onMounted, reactive, ref } from 'vue'
 import httpClient from '../services/http-client'
+import {
+  beginIdempotency,
+  completeIdempotency,
+} from '../services/idempotency-key'
 
 interface Evidence {
   evidenceNo: string
@@ -94,13 +98,6 @@ async function load() {
   }
 }
 
-function newIdempotencyKey() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `aftersale-${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
 function isCancel(error: unknown) {
   return error === 'cancel' || error === 'close'
 }
@@ -117,10 +114,13 @@ async function refund(record: Aftersale) {
     return
   }
   processing.value = record.aftersaleNo
+  const scope = `admin:aftersale:refund:${record.aftersaleNo}`
+  const idempotencyKey = beginIdempotency(scope, { amount })
   try {
     await httpClient.post(`/aftersales/${record.aftersaleNo}/refund`, { amount }, {
-      headers: { 'Idempotency-Key': newIdempotencyKey() },
+      headers: { 'Idempotency-Key': idempotencyKey },
     })
+    completeIdempotency(scope, idempotencyKey)
     ElMessage.success('退款已处理')
     await load()
   } catch {
@@ -172,17 +172,21 @@ async function processCompensation(record: Aftersale) {
       inputPlaceholder: '例如：双方协商补偿 5 元',
     })
     processing.value = record.aftersaleNo
+    const payload = {
+      amount: Number(amountResult.value),
+      problemLevel: levelResult.value,
+      compensationBasis: basisResult.value,
+      negotiatedResult: negotiatedResult.value,
+      remark: null,
+    }
+    const scope = `admin:aftersale:compensation:${record.aftersaleNo}`
+    const idempotencyKey = beginIdempotency(scope, payload)
     await httpClient.post(
       `/admin/aftersales/${record.aftersaleNo}/compensation`,
-      {
-        amount: Number(amountResult.value),
-        problemLevel: levelResult.value,
-        compensationBasis: basisResult.value,
-        negotiatedResult: negotiatedResult.value,
-        remark: null,
-      },
-      { headers: { 'Idempotency-Key': newIdempotencyKey() } },
+      payload,
+      { headers: { 'Idempotency-Key': idempotencyKey } },
     )
+    completeIdempotency(scope, idempotencyKey)
     ElMessage.success('商品补偿已处理')
     await load()
   } catch (error) {

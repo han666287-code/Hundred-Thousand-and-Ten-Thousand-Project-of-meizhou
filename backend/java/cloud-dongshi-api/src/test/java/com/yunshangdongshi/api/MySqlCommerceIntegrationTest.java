@@ -116,14 +116,38 @@ class MySqlCommerceIntegrationTest {
         Map<String, String> payment = paymentService.createPayment(
                 buyerId, order.getOrderNo(), "mysql-pay-refund-1"
         );
+        assertEquals("SANDBOX-MERCHANT", payment.get("merchantConfigNo"));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM payment_plan_component WHERE payment_plan_no = ? "
+                        + "AND channel_type = 'WECHAT' AND amount = 26.00",
+                payment.get("paymentPlanNo")
+        ));
         paymentService.callback(
                 payment.get("channelTransactionNo") + "|" + payment.get("amount") + "|SUCCESS",
                 "sandbox-valid"
         );
+        assertEquals("SUCCESS", scalarString(
+                "SELECT status FROM payment_plan_component "
+                        + "WHERE payment_plan_no = ? AND channel_type = 'WECHAT'",
+                payment.get("paymentPlanNo")
+        ));
 
         paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "mysql-refund-key-1");
         assertEquals("PART_REFUNDED", orderService.get(order.getOrderNo()).getPaymentStatus());
         assertAmount("13.00", orderService.get(order.getOrderNo()).getRefundedAmount());
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_order WHERE order_no = ? "
+                        + "AND wechat_refund_amount = 13.00 "
+                        + "AND virtual_currency_refund_amount = 0.00 "
+                        + "AND status = 'SUCCESS'",
+                order.getOrderNo()
+        ));
+        assertEquals(1, count(
+                "SELECT COUNT(*) FROM refund_transaction WHERE refund_no = ("
+                        + "SELECT refund_no FROM refund_order WHERE order_no = ? "
+                        + "AND idempotency_key = 'mysql-refund-key-1') AND status = 'SUCCESS'",
+                order.getOrderNo()
+        ));
 
         paymentService.refund(order.getOrderNo(), new BigDecimal("13.00"), "mysql-refund-key-1");
         assertEquals(1, count("SELECT COUNT(*) FROM refund_order WHERE order_no = ?", order.getOrderNo()));
@@ -442,9 +466,13 @@ class MySqlCommerceIntegrationTest {
         jdbcTemplate.update("DELETE FROM aftersale_evidence");
         jdbcTemplate.update("DELETE FROM aftersale_case");
         jdbcTemplate.update("DELETE FROM payment_exception");
+        jdbcTemplate.update("DELETE FROM refund_callback_record");
+        jdbcTemplate.update("DELETE FROM refund_transaction");
         jdbcTemplate.update("DELETE FROM refund_order");
         jdbcTemplate.update("DELETE FROM payment_transaction");
+        jdbcTemplate.update("DELETE FROM payment_plan_component");
         jdbcTemplate.update("DELETE FROM payment_plan");
+        jdbcTemplate.update("DELETE FROM payment_merchant_config");
         jdbcTemplate.update("DELETE FROM order_address_change");
         jdbcTemplate.update("DELETE FROM order_cancellation_request");
         jdbcTemplate.update("DELETE FROM order_status_history");

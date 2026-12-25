@@ -15,6 +15,16 @@ interface PackageView {
   tracking: Tracking[]
 }
 
+function errorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'object' && error !== null && 'body' in error) {
+    const body = (error as { body?: { message?: unknown } }).body
+    if (body && typeof body.message === 'string' && body.message) {
+      return body.message
+    }
+  }
+  return fallback
+}
+
 Page({
   data: {
     orderNo: '',
@@ -53,10 +63,11 @@ Page({
         data: { packageNo: event.currentTarget.dataset.packageNo },
       })
       wx.showToast({ title: '已催件', icon: 'success' })
-    } catch {
-      wx.showToast({ title: '催件失败', icon: 'none' })
+    } catch (error) {
+      wx.showToast({ title: errorMessage(error, '催件失败'), icon: 'none' })
     }
-  },  async loadPackages() {
+  },
+  async loadPackages() {
     if (!this.data.orderNo) {
       this.setData({ message: '请输入订单号' })
       return
