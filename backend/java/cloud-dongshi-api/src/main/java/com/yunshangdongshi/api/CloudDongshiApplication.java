@@ -17,6 +17,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
         "com.yunshangdongshi.village.persistence",
         "com.yunshangdongshi.system.persistence",
         "com.yunshangdongshi.audit.persistence",
+        "com.yunshangdongshi.task.persistence",
         "com.yunshangdongshi.product.persistence",
         "com.yunshangdongshi.inventory.persistence",
         "com.yunshangdongshi.order.persistence",

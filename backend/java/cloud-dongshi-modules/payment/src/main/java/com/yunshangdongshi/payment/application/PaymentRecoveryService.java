@@ -64,6 +64,21 @@ public class PaymentRecoveryService {
             String reason
     ) {
         requireFundOperate(operatorUserId);
+        return verifyExpiredPlans(operatorUserId, limit, reason);
+    }
+
+    public RecoverySummary verifyExpiredPaymentsSystem(
+            int limit,
+            String reason
+    ) {
+        return verifyExpiredPlans(null, limit, reason);
+    }
+
+    private RecoverySummary verifyExpiredPlans(
+            Long operatorUserId,
+            int limit,
+            String reason
+    ) {
         String changeReason = requiredReason(reason);
         int size = Math.min(Math.max(limit, 1), 200);
         LocalDateTime cutoff = mapper.currentTimestamp().minusMinutes(timeoutMinutes);
@@ -214,9 +229,57 @@ public class PaymentRecoveryService {
         );
         if (mapper.markPlanClosed(paymentPlanNo) == 1) {
             orderService.cancel(plan.orderNo(), "支付超时且渠道已关闭");
+            verifyAfterCancellation(plan, channelTransactionNo);
             return new RecoveryResult(paymentPlanNo, RecoveryState.CLOSED, "渠道已关闭，订单已取消并释放库存");
         }
         return new RecoveryResult(paymentPlanNo, RecoveryState.SKIPPED, "支付计划状态已变化");
+    }
+
+    private void verifyAfterCancellation(
+            PaymentPlanRecord plan,
+            String channelTransactionNo
+    ) {
+        try {
+            PaymentGateway.QueryResult afterQuery = gateway.query(
+                    plan.orderNo(),
+                    channelTransactionNo
+            );
+            if (afterQuery == null || afterQuery.state() == null
+                    || afterQuery.state() == PaymentGateway.PaymentState.UNKNOWN) {
+                recordException(
+                        plan,
+                        channelTransactionNo,
+                        "POST_CANCEL_RECHECK_UNKNOWN",
+                        afterQuery == null ? null : afterQuery.message()
+                );
+                return;
+            }
+            if (afterQuery.state() == PaymentGateway.PaymentState.SUCCESS) {
+                recordException(
+                        plan,
+                        channelTransactionNo,
+                        "POST_CANCEL_LATE_PAYMENT_SUCCESS",
+                        "取消后复核发现渠道成功，amount="
+                                + afterQuery.amount()
+                );
+                return;
+            }
+            if (afterQuery.state() != PaymentGateway.PaymentState.CLOSED) {
+                recordException(
+                        plan,
+                        channelTransactionNo,
+                        "POST_CANCEL_STATE_CONFLICT",
+                        "取消后渠道状态=" + afterQuery.state()
+                );
+            }
+        } catch (RuntimeException exception) {
+            recordException(
+                    plan,
+                    channelTransactionNo,
+                    "POST_CANCEL_RECHECK_FAILED",
+                    exception.getMessage()
+            );
+        }
     }
 
     private void recordException(

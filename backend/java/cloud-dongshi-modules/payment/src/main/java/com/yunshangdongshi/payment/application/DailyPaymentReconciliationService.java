@@ -66,6 +66,18 @@ public class DailyPaymentReconciliationService {
         permissionService.requireAccess(
                 operatorUserId, RUN_PERMISSION, null, null, null
         );
+        return execute(operatorUserId, request);
+    }
+
+    public PaymentReconciliationQueueService.DailyReconciliationView
+            runScheduled(DailyRunRequest request) {
+        return execute(null, request);
+    }
+
+    private PaymentReconciliationQueueService.DailyReconciliationView execute(
+            Long operatorUserId,
+            DailyRunRequest request
+    ) {
         NormalizedRequest normalized = normalize(request);
         PaymentChannelStatementAdapter adapter = adapterFor(
                 normalized.channel()
@@ -172,7 +184,7 @@ public class DailyPaymentReconciliationService {
     private void persist(
             PaymentReconciliationBatchRecord batch,
             List<PaymentReconciliationComparator.ItemDraft> drafts,
-            long operatorUserId
+            Long operatorUserId
     ) {
         persistenceMapper.insertBatch(batch);
         PaymentReconciliationBatchRecord saved =

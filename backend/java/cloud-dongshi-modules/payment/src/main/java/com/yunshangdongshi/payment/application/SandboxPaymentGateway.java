@@ -9,16 +9,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Component
 @ConditionalOnProperty(name = "app.payment.provider", havingValue = "sandbox")
 public class SandboxPaymentGateway implements PaymentGateway {
     private final Map<String, SandboxState> states = new ConcurrentHashMap<>();
     private final Map<String, SandboxRefundState> refundStates = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> queryCounts =
+            new ConcurrentHashMap<>();
 
     public void reset() {
         states.clear();
         refundStates.clear();
+        queryCounts.clear();
     }
 
     @Override
@@ -166,6 +170,10 @@ public class SandboxPaymentGateway implements PaymentGateway {
 
     @Override
     public QueryResult query(String orderNo, String channelTransactionNo) {
+        queryCounts.computeIfAbsent(
+                channelTransactionNo,
+                ignored -> new AtomicInteger()
+        ).incrementAndGet();
         SandboxState state = states.get(channelTransactionNo);
         if (state == null) {
             return new QueryResult(PaymentState.UNKNOWN, null, "沙箱渠道无此交易状态");
@@ -175,6 +183,11 @@ public class SandboxPaymentGateway implements PaymentGateway {
                 state.amount(),
                 "沙箱渠道状态: " + state.state()
         );
+    }
+
+    public int queryCount(String channelTransactionNo) {
+        AtomicInteger count = queryCounts.get(channelTransactionNo);
+        return count == null ? 0 : count.get();
     }
 
     @Override

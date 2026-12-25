@@ -49,6 +49,11 @@
         </dependency>
         <dependency>
             <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-task</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
             <artifactId>cloud-dongshi-product</artifactId>
             <version>${project.version}</version>
         </dependency>

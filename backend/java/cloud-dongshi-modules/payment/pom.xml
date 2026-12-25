@@ -9,6 +9,7 @@
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-organization</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-inventory</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-audit</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.yunshangdongshi</groupId><artifactId>cloud-dongshi-task</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.baomidou</groupId><artifactId>mybatis-plus-spring-boot4-starter</artifactId><version>${mybatis-plus.version}</version></dependency>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
         <dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-core</artifactId></dependency>

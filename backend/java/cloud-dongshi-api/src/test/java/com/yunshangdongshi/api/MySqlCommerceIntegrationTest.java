@@ -29,6 +29,8 @@ import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
 import com.yunshangdongshi.system.application.ConfigService;
 import com.yunshangdongshi.system.domain.ConfigRecord;
+import com.yunshangdongshi.task.application.AsyncTaskService;
+import com.yunshangdongshi.task.domain.AsyncTaskRecord;
 import com.yunshangdongshi.wallet.application.TeacherWalletBatchService;
 import com.yunshangdongshi.wallet.application.TeacherWalletMigrationService;
 import com.yunshangdongshi.wallet.application.TeacherWalletQueryService;
@@ -45,14 +47,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -151,6 +156,9 @@ class MySqlCommerceIntegrationTest {
 
     @Autowired
     private SandboxPaymentGateway sandboxPaymentGateway;
+
+    @Autowired
+    private AsyncTaskService asyncTaskService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -544,6 +552,72 @@ class MySqlCommerceIntegrationTest {
                         toExclusive
                 )
         ).errorCode());
+    }
+
+    @Test
+    void asyncTaskClaimsAreUniqueAndLeaseRecoveryWorksOnMysql()
+            throws Exception {
+        LocalDateTime now = asyncTaskService.now();
+        for (int index = 0; index < 12; index++) {
+            asyncTaskService.enqueue(new AsyncTaskService.TaskCommand(
+                    "MYSQL_WORKER_TEST",
+                    "mysql-worker-" + index,
+                    null,
+                    null,
+                    null,
+                    10,
+                    2,
+                    now.minusSeconds(1),
+                    "mysql-worker-key-" + index,
+                    null
+            ));
+        }
+        ExecutorService executor = Executors.newFixedThreadPool(12);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<AsyncTaskRecord>> futures = new ArrayList<>();
+        try {
+            for (int index = 0; index < 12; index++) {
+                int workerIndex = index;
+                futures.add(executor.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return asyncTaskService.claimNext(
+                            "mysql-contender-" + workerIndex,
+                            Duration.ofSeconds(30),
+                            now
+                    );
+                }));
+            }
+            start.countDown();
+            Set<String> taskNos = new HashSet<>();
+            List<AsyncTaskRecord> claimed = new ArrayList<>();
+            for (Future<AsyncTaskRecord> future : futures) {
+                AsyncTaskRecord task = future.get(10, TimeUnit.SECONDS);
+                if (task != null) {
+                    taskNos.add(task.taskNo());
+                    claimed.add(task);
+                }
+            }
+            assertEquals(12, taskNos.size());
+            AsyncTaskRecord expired = claimed.getFirst();
+            jdbcTemplate.update(
+                    "UPDATE async_task SET lease_expires_at = ? WHERE task_no = ?",
+                    now.minusSeconds(1),
+                    expired.taskNo()
+            );
+            assertEquals(1, asyncTaskService.recoverExpiredLeases(now));
+            assertEquals(1, count(
+                    "SELECT COUNT(*) FROM async_task_attempt "
+                            + "WHERE task_id = ? AND status = 'LEASE_EXPIRED'",
+                    expired.id()
+            ));
+            assertEquals(1, count(
+                    "SELECT COUNT(*) FROM async_task "
+                            + "WHERE task_no = ? AND status = 'RETRY_WAIT'",
+                    expired.taskNo()
+            ));
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test
@@ -983,6 +1057,8 @@ class MySqlCommerceIntegrationTest {
 
     private void cleanBusinessTables() {
         jdbcTemplate.update("DELETE FROM village_manager_assignment");
+        jdbcTemplate.update("DELETE FROM async_task_attempt");
+        jdbcTemplate.update("DELETE FROM async_task");
         jdbcTemplate.update("DELETE FROM payment_reconciliation");
         jdbcTemplate.update("DELETE FROM payment_reconciliation_batch");
         jdbcTemplate.update("DELETE FROM finance_export_task");

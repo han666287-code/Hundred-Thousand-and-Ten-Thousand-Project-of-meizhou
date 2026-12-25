@@ -1809,6 +1809,12 @@ class CommerceFlowIntegrationTest {
         assertTrue(paymentGateway.close(orderTwo.getOrderNo(), payTwo.get("channelTransactionNo")).success());
         var closed = paymentRecoveryService.verifyExpiredPayment(payTwo.get("paymentPlanNo"));
         assertEquals(PaymentRecoveryService.RecoveryState.CLOSED, closed.state());
+        assertEquals(
+                2,
+                sandboxPaymentGateway.queryCount(
+                        payTwo.get("channelTransactionNo")
+                )
+        );
         assertEquals("CANCELLED", orderService.get(orderTwo.getOrderNo()).getOrderStatus());
         assertEquals("CLOSED", scalarString(
                 "SELECT status FROM payment_plan WHERE payment_plan_no = ?", payTwo.get("paymentPlanNo")
@@ -3646,6 +3652,16 @@ class CommerceFlowIntegrationTest {
                 """);
 
         LocalDate businessDate = LocalDate.now(ZoneOffset.UTC);
+        // H2 defaults to the JVM timezone; keep platform facts aligned with
+        // the UTC business day used by reconciliation.
+        jdbcTemplate.update(
+                "UPDATE payment_transaction SET created_at = ?",
+                LocalDateTime.now(ZoneOffset.UTC)
+        );
+        jdbcTemplate.update(
+                "UPDATE refund_transaction SET created_at = ?",
+                LocalDateTime.now(ZoneOffset.UTC)
+        );
         var firstRun = dailyPaymentReconciliationService.run(
                 adminId,
                 new DailyPaymentReconciliationService.DailyRunRequest(

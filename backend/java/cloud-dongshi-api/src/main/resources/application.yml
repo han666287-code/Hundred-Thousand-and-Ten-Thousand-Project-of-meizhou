@@ -1,6 +1,10 @@
 spring:
   application:
     name: cloud-dongshi-api
+  task:
+    scheduling:
+      pool:
+        size: 4
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/cloud_dongshi?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${DB_USERNAME:cloud_dongshi}
@@ -23,6 +27,24 @@ mybatis-plus:
     map-underscore-to-camel-case: true
 
 app:
+  worker:
+    enabled: ${WORKER_ENABLED:true}
+    id: ${WORKER_ID:}
+    poll-interval-ms: ${WORKER_POLL_INTERVAL_MS:5000}
+    initial-delay-ms: ${WORKER_INITIAL_DELAY_MS:${PRODUCT_SCHEDULE_INITIAL_DELAY_MS:60000}}
+    heartbeat-interval-ms: ${WORKER_HEARTBEAT_INTERVAL_MS:20000}
+    batch-size: ${WORKER_BATCH_SIZE:5}
+    lease-duration: ${WORKER_LEASE_DURATION:PT2M}
+    retry-delay: ${WORKER_RETRY_DELAY:PT30S}
+    payment-timeout:
+      enabled: ${PAYMENT_TIMEOUT_JOB_ENABLED:true}
+      interval-ms: ${PAYMENT_TIMEOUT_JOB_INTERVAL_MS:60000}
+      batch-size: ${PAYMENT_TIMEOUT_JOB_BATCH_SIZE:200}
+    reconciliation:
+      enabled: ${PAYMENT_RECONCILIATION_JOB_ENABLED:false}
+      channel: ${PAYMENT_RECONCILIATION_JOB_CHANNEL:WECHAT_SANDBOX}
+      run-at: ${PAYMENT_RECONCILIATION_JOB_RUN_AT:02:00}
+      merchant-config-no: ${PAYMENT_RECONCILIATION_JOB_MERCHANT:}
   payment:
     provider: ${PAYMENT_PROVIDER:unavailable}
     timeout-minutes: ${PAYMENT_TIMEOUT_MINUTES:15}

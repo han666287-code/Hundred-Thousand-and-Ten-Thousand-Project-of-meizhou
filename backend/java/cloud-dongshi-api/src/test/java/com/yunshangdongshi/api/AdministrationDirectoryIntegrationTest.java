@@ -1,6 +1,8 @@
 package com.yunshangdongshi.api;
 
 import com.jayway.jsonpath.JsonPath;
+import com.yunshangdongshi.task.application.AsyncTaskService;
+import com.yunshangdongshi.task.application.TaskFailureCategory;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +17,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.Duration;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -53,6 +56,9 @@ class AdministrationDirectoryIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private AsyncTaskService asyncTaskService;
+
     private MockMvc mockMvc;
     private long villageOneId;
 
@@ -62,6 +68,8 @@ class AdministrationDirectoryIntegrationTest {
                 .apply(springSecurity(springSecurityFilterChain))
                 .build();
         jdbcTemplate.update("DELETE FROM village_manager_assignment");
+        jdbcTemplate.update("DELETE FROM async_task_attempt");
+        jdbcTemplate.update("DELETE FROM async_task");
         jdbcTemplate.update("DELETE FROM org_data_scope");
         jdbcTemplate.update("DELETE FROM org_user_role");
         jdbcTemplate.update("DELETE FROM identity_session");
@@ -146,6 +154,65 @@ class AdministrationDirectoryIntegrationTest {
         mockMvc.perform(get("/api/v1/admin/users")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void platformAdminCanSeeAndRetryFailedAsyncTasks() throws Exception {
+        LocalDateTime now = asyncTaskService.now();
+        AsyncTaskService.EnqueueResult enqueued =
+                asyncTaskService.enqueue(
+                        new AsyncTaskService.TaskCommand(
+                                "API_TASK",
+                                "api-task-1",
+                                null,
+                                null,
+                                null,
+                                10,
+                                1,
+                                now.minusSeconds(1),
+                                "api-task-idem",
+                                null
+                        )
+                );
+        var claimed = asyncTaskService.claimNext(
+                "api-test-worker",
+                Duration.ofSeconds(30),
+                now
+        );
+        asyncTaskService.recordFailure(
+                claimed.taskNo(),
+                claimed.leaseToken(),
+                TaskFailureCategory.NON_RETRYABLE,
+                "API_TEST_FAILURE",
+                "测试失败",
+                now,
+                Duration.ofSeconds(1)
+        );
+        String token = login("directory-admin", "StrongPass123!");
+
+        mockMvc.perform(get("/api/v1/admin/async-tasks")
+                        .param("status", "FAILED")
+                        .param("taskType", "API_TASK")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].task.taskNo")
+                        .value(enqueued.task().taskNo()))
+                .andExpect(jsonPath("$.data[0].latestAttempt.errorType")
+                        .value("API_TEST_FAILURE"));
+
+        mockMvc.perform(post(
+                        "/api/v1/admin/async-tasks/"
+                                + enqueued.task().taskNo()
+                                + "/retry")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType("application/json")
+                        .content("""
+                                {"reason":"管理员确认重试"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.task.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.task.maxAttempts").value(2));
     }
 
     private String login(String username, String password) throws Exception {

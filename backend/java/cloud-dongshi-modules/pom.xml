@@ -16,6 +16,7 @@
         <module>village</module>
         <module>system</module>
         <module>audit</module>
+        <module>task</module>
         <module>product</module>
         <module>inventory</module>
         <module>order</module>

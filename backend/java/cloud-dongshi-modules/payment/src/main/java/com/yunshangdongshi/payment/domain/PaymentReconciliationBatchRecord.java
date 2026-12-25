@@ -22,7 +22,7 @@ public record PaymentReconciliationBatchRecord(
         int platformRefundCount,
         int matchedRefundCount,
         int discrepancyCount,
-        long operatorUserId,
+        Long operatorUserId,
         LocalDateTime createdAt,
         LocalDateTime completedAt
 ) {
