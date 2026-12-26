@@ -1,5 +1,5 @@
 import { request } from '../../services/request'
-import { upload } from '../../services/upload'
+import { mimeTypeForFile, upload } from '../../services/upload'
 
 interface Aftersale {
   id: number
@@ -39,10 +39,57 @@ function chooseOneMedia(): Promise<SelectedMedia> {
       count: 1,
       mediaType: ['image', 'video'],
       sourceType: ['album', 'camera'],
-      success: (result) => resolve(result.tempFiles[0] as SelectedMedia),
+      success: (result) => {
+        if (!result.tempFiles.length) {
+          reject(new Error('未选择文件'))
+          return
+        }
+        resolve(result.tempFiles[0] as SelectedMedia)
+      },
       fail: reject,
     })
   })
+}
+
+function isCancelError(error: unknown): boolean {
+  if (error === 'cancel' || error === 'close') {
+    return true
+  }
+  if (typeof error === 'object' && error !== null && 'errMsg' in error) {
+    const message = (error as { errMsg?: unknown }).errMsg
+    return typeof message === 'string' && message.includes('cancel')
+  }
+  return false
+}
+
+function uploadErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'object' && error !== null) {
+    if ('body' in error) {
+      const body = (error as { body?: { message?: unknown } }).body
+      if (body && typeof body.message === 'string' && body.message) {
+        return body.message
+      }
+    }
+    if ('message' in error) {
+      const message = (error as { message?: unknown }).message
+      if (typeof message === 'string' && message) {
+        return `${fallback}（${message}）`
+      }
+    }
+    if ('errMsg' in error) {
+      const errMsg = (error as { errMsg?: unknown }).errMsg
+      if (typeof errMsg === 'string' && errMsg) {
+        return `${fallback}（${errMsg}）`
+      }
+    }
+    if ('statusCode' in error) {
+      const statusCode = (error as { statusCode?: unknown }).statusCode
+      if (typeof statusCode === 'number') {
+        return `${fallback}（HTTP ${statusCode}）`
+      }
+    }
+  }
+  return fallback
 }
 
 Page({
@@ -85,7 +132,7 @@ Page({
     this.setData({ uploadingEvidence: true, message: '' })
     try {
       const file = await chooseOneMedia()
-      const mimeType = file.fileType === 'video' ? 'video/mp4' : 'image/jpeg'
+      const mimeType = mimeTypeForFile(file.tempFilePath, file.fileType)
       const uploaded = await upload(
         file.tempFilePath,
         mimeType,
@@ -98,8 +145,17 @@ Page({
         evidenceHasImage: this.data.evidenceHasImage || file.fileType === 'image',
         message: '凭证已上传',
       })
-    } catch {
-      this.setData({ message: '凭证上传失败，请检查图片/视频大小或网络' })
+    } catch (error) {
+      if (isCancelError(error)) {
+        this.setData({ message: '' })
+      } else {
+        this.setData({
+          message: uploadErrorMessage(
+            error,
+            '凭证上传失败，请检查文件大小、网络或对象存储配置',
+          ),
+        })
+      }
     } finally {
       this.setData({ uploadingEvidence: false })
     }
@@ -178,7 +234,7 @@ Page({
   async supplementEvidence(event: { currentTarget: { dataset: { aftersaleNo: string } } }) {
     try {
       const file = await chooseOneMedia()
-      const mimeType = file.fileType === 'video' ? 'video/mp4' : 'image/jpeg'
+      const mimeType = mimeTypeForFile(file.tempFilePath, file.fileType)
       const uploaded = await upload(
         file.tempFilePath,
         mimeType,
@@ -192,8 +248,13 @@ Page({
       })
       wx.showToast({ title: '补充凭证已提交', icon: 'success' })
       await this.loadRecords()
-    } catch {
-      wx.showToast({ title: '补充凭证失败', icon: 'none' })
+    } catch (error) {
+      if (!isCancelError(error)) {
+        wx.showToast({
+          title: uploadErrorMessage(error, '补充凭证失败').slice(0, 40),
+          icon: 'none',
+        })
+      }
     }
   },
 })

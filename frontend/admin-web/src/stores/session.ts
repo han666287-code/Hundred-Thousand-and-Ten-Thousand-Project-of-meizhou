@@ -70,7 +70,12 @@ export const useSessionStore = defineStore('session', {
         { username, password },
       )
       this.setTokens(response.data.data)
-      await this.loadPermissions()
+      try {
+        await this.loadPermissions()
+      } catch (error) {
+        this.clear()
+        throw error
+      }
     },
     async loadPermissions() {
       const response = await httpClient.get<{ data: string[] }>('/users/me/permissions')

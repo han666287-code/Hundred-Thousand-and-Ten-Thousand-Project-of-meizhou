@@ -4,6 +4,7 @@ import {
   beginIdempotency,
   clearIdempotencyKeys,
   completeIdempotency,
+  withIdempotency,
 } from '../src/services/idempotency-key.ts'
 
 class MemoryStorage {
@@ -55,4 +56,26 @@ test('clears only pending keys on account change', () => {
 
   assert.equal(localStorage.getItem('unrelated-setting'), 'keep')
   assert.equal(localStorage.length, 1)
+})
+
+test('keeps the key after failure and clears it after success', async () => {
+  const scope = 'test:keyed-command'
+  const payload = { teacherId: 1, amount: 10 }
+  const failedKeys = []
+
+  await assert.rejects(
+    withIdempotency(scope, payload, async (key) => {
+      failedKeys.push(key)
+      throw new Error('network')
+    }),
+  )
+  assert.equal(failedKeys.length, 1)
+  assert.ok(localStorage.getItem(`cloud-dongshi-idempotency:${scope}`))
+
+  const retried = await withIdempotency(scope, payload, async (key) => {
+    assert.equal(key, failedKeys[0])
+    return 'ok'
+  })
+  assert.equal(retried, 'ok')
+  assert.equal(localStorage.getItem(`cloud-dongshi-idempotency:${scope}`), null)
 })

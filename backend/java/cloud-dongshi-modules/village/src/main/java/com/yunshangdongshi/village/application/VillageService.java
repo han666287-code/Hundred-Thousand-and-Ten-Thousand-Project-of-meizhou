@@ -43,6 +43,10 @@ public class VillageService {
                 .toList();
     }
 
+    public VillageRecord findById(long villageId) {
+        return mapper.selectById(villageId);
+    }
+
     @Transactional
     public VillageRecord create(long userId, VillageRecord input) {
         permissionService.requireAccess(userId, "village:manage", input.getOrganizationId(), null, null);

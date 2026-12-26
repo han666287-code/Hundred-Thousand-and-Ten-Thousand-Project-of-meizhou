@@ -8,7 +8,6 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
-import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import software.amazon.awssdk.services.s3.model.DeleteBucketRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -49,8 +48,9 @@ class S3ObjectStorageAdapterTest {
                      .credentialsProvider(credentials)
                      .serviceConfiguration(configuration)
                      .build()) {
-            client.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
-            S3ObjectStorageAdapter adapter = new S3ObjectStorageAdapter(bucket, client, presigner);
+            S3ObjectStorageAdapter adapter = new S3ObjectStorageAdapter(
+                    bucket, client, presigner, true
+            );
             String objectKey = "p2/test.txt";
             URI uploadUrl = adapter.createUploadUrl(objectKey, "text/plain", Duration.ofMinutes(5));
 

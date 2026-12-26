@@ -66,6 +66,62 @@ const router = createRouter({
           component: () => import('../../views/FreightConfigView.vue'),
           meta: { permission: 'config:read' },
         },
+        {
+          path: 'config-boundaries',
+          component: () => import(
+            '../../modules/system/views/ConfigurationBoundaryView.vue'
+          ),
+          meta: { permission: 'config:read' },
+        },
+        {
+          path: 'teacher-wallets',
+          component: () => import(
+            '../../modules/teacher-wallet/views/TeacherWalletView.vue'
+          ),
+          meta: {
+            anyPermissions: [
+              'teacher:wallet:read',
+              'teacher:wallet:report:read',
+              'teacher:wallet:issue:request',
+              'teacher:wallet:migrate',
+              'teacher:wallet:correct:request',
+            ],
+          },
+        },
+        {
+          path: 'finance',
+          component: () => import('../../modules/finance/views/FinanceView.vue'),
+          meta: {
+            anyPermissions: [
+              'finance:commission:read',
+              'finance:report:read',
+            ],
+          },
+        },
+        {
+          path: 'reconciliation',
+          component: () => import(
+            '../../modules/reconciliation/views/ReconciliationView.vue'
+          ),
+          meta: {
+            anyPermissions: [
+              'payment:reconciliation:read',
+              'finance:commission:read',
+            ],
+          },
+        },
+        {
+          path: 'operations',
+          component: () => import(
+            '../../modules/village-operations/views/VillageOperationsView.vue'
+          ),
+          meta: {
+            anyPermissions: [
+              'village:operations:read',
+              'village:supervision:read',
+            ],
+          },
+        },
       ],
     },
     {
@@ -105,6 +161,28 @@ const router = createRouter({
         {
           path: 'aftersales',
           component: () => import('../../views/AftersaleAdminView.vue'),
+        },
+        {
+          path: 'finance',
+          component: () => import('../../modules/finance/views/FinanceView.vue'),
+          meta: {
+            anyPermissions: [
+              'finance:commission:read',
+              'finance:report:read',
+            ],
+          },
+        },
+        {
+          path: 'operations',
+          component: () => import(
+            '../../modules/village-operations/views/VillageOperationsView.vue'
+          ),
+          meta: {
+            anyPermissions: [
+              'village:operations:read',
+              'village:supervision:read',
+            ],
+          },
         },
       ],
     },

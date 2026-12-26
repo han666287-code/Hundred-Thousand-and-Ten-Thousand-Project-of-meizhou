@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ManagementShell from './ManagementShell.vue'
+import { hasAnyPermission } from '../../services/permissions'
 import { useSessionStore } from '../../stores/session'
 
 const session = useSessionStore()
@@ -30,6 +31,24 @@ const session = useSessionStore()
     <el-menu-item index="/village/orders">订单管理</el-menu-item>
     <el-menu-item index="/village/logistics">物流管理</el-menu-item>
     <el-menu-item index="/village/aftersales">售后管理</el-menu-item>
+    <el-menu-item
+      v-if="hasAnyPermission(session.permissions, [
+        'finance:commission:read',
+        'finance:report:read',
+      ])"
+      index="/village/finance"
+    >
+      财务与佣金
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasAnyPermission(session.permissions, [
+        'village:operations:read',
+        'village:supervision:read',
+      ])"
+      index="/village/operations"
+    >
+      经营看板
+    </el-menu-item>
   </ManagementShell>
 </template>
 

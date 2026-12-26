@@ -25,6 +25,17 @@ export function completeIdempotency(scope: string, key: string): void {
   }
 }
 
+export async function withIdempotency<T>(
+  scope: string,
+  payload: unknown,
+  operation: (key: string) => Promise<T>,
+): Promise<T> {
+  const key = beginIdempotency(scope, payload)
+  const result = await operation(key)
+  completeIdempotency(scope, key)
+  return result
+}
+
 export function clearIdempotencyKeys(): void {
   for (let index = localStorage.length - 1; index >= 0; index -= 1) {
     const key = localStorage.key(index)

@@ -165,6 +165,23 @@ public class FileService {
         }
         return metadata;
     }
+
+    public FileMetadataRecord bindEvidenceScope(
+            long uploaderUserId,
+            String fileNo,
+            Long organizationId,
+            Long villageId
+    ) {
+        if (villageId == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "凭证所属村庄不能为空");
+        }
+        FileMetadataRecord metadata = requireOwnedEvidenceFile(uploaderUserId, fileNo);
+        mapper.updateScope(fileNo, organizationId, villageId);
+        metadata.setOrganizationId(organizationId);
+        metadata.setVillageId(villageId);
+        return metadata;
+    }
+
     public URI getDownloadUrl(long userId, String fileNo) {
         FileMetadataRecord metadata = mapper.selectMetadata(fileNo);
         if (metadata == null) {

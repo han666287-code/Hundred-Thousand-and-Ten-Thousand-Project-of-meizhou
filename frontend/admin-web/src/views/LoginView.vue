@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { apiErrorMessage } from '../services/api-error'
 import { useSessionStore } from '../stores/session'
 
 const router = useRouter()
@@ -15,9 +16,12 @@ onMounted(async () => {
     if (!session.permissions.length) {
       await session.loadPermissions()
     }
-    if (session.defaultWorkspacePath !== '/login') {
-      await router.replace(session.defaultWorkspacePath)
+    if (session.defaultWorkspacePath === '/login') {
+      session.clear()
+      errorMessage.value = '当前账号未配置可访问工作台，请联系平台管理员'
+      return
     }
+    await router.replace(session.defaultWorkspacePath)
   } catch {
     session.clear()
   }
@@ -28,9 +32,18 @@ async function submit() {
   errorMessage.value = ''
   try {
     await session.login(form.username, form.password)
+    if (session.defaultWorkspacePath === '/login') {
+      session.clear()
+      errorMessage.value = '当前账号未配置可访问工作台，请联系平台管理员'
+      return
+    }
     await router.replace(session.defaultWorkspacePath)
-  } catch {
-    errorMessage.value = '用户名、密码或网络连接存在问题'
+  } catch (error) {
+    session.clear()
+    errorMessage.value = apiErrorMessage(
+      error,
+      '用户名、密码或网络连接存在问题',
+    )
   } finally {
     loading.value = false
   }

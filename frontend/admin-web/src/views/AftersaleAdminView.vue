@@ -64,6 +64,8 @@ const processing = ref('')
 const detailVisible = ref(false)
 const selectedRecord = ref<Aftersale | null>(null)
 const refundAmounts = reactive<Record<string, number>>({})
+const evidenceUrls = reactive<Record<string, string>>({})
+const evidenceErrors = reactive<Record<string, string>>({})
 
 const statusLabels: Record<string, string> = {
   PENDING: '待处理',
@@ -249,6 +251,34 @@ async function reviewRisk(record: Aftersale, decision: 'CLEAR_DUPLICATE' | 'CONF
 function showDetail(record: Aftersale) {
   selectedRecord.value = record
   detailVisible.value = true
+  void loadEvidenceUrls(record.evidence ?? [])
+}
+
+async function loadEvidenceUrls(evidence: Evidence[]) {
+  for (const key of Object.keys(evidenceUrls)) {
+    delete evidenceUrls[key]
+  }
+  for (const key of Object.keys(evidenceErrors)) {
+    delete evidenceErrors[key]
+  }
+  for (const item of evidence) {
+    try {
+      const response = await httpClient.get<{ data: string }>(
+        `/files/${encodeURIComponent(item.fileNo)}/url`,
+      )
+      evidenceUrls[item.fileNo] = response.data.data
+    } catch {
+      evidenceErrors[item.fileNo] = '凭证地址加载失败'
+    }
+  }
+}
+
+function markEvidenceError(fileNo: string) {
+  evidenceErrors[fileNo] = '凭证文件不可读取'
+}
+
+function openEvidence(url: string) {
+  window.open(url, '_blank', 'noopener,noreferrer')
 }
 
 function formatUtc(value: string | null) {
@@ -399,6 +429,31 @@ onMounted(load)
         <el-table :data="selectedRecord.evidence" empty-text="暂无凭证">
           <el-table-column prop="fileNo" label="文件编号" min-width="210" />
           <el-table-column prop="evidenceType" label="类型" width="80" />
+          <el-table-column label="预览" width="110">
+            <template #default="{ row }">
+              <el-image
+                v-if="row.evidenceType === 'IMAGE' && evidenceUrls[row.fileNo] && !evidenceErrors[row.fileNo]"
+                :src="evidenceUrls[row.fileNo]"
+                :preview-src-list="[evidenceUrls[row.fileNo]]"
+                preview-teleported
+                fit="cover"
+                class="evidence-thumb"
+                @error="markEvidenceError(row.fileNo)"
+              />
+              <el-button
+                v-else-if="row.evidenceType === 'VIDEO' && evidenceUrls[row.fileNo] && !evidenceErrors[row.fileNo]"
+                link
+                type="primary"
+                @click="openEvidence(evidenceUrls[row.fileNo])"
+              >
+                打开视频
+              </el-button>
+              <span v-else-if="evidenceErrors[row.fileNo]" class="detail-error">
+                {{ evidenceErrors[row.fileNo] }}
+              </span>
+              <span v-else class="detail-muted">加载中</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="sourceType" label="来源" width="110" />
           <el-table-column prop="duplicateStatus" label="重复判断" width="120" />
           <el-table-column prop="matchedEvidenceNo" label="匹配凭证" min-width="210" />
@@ -434,5 +489,19 @@ onMounted(load)
 h4 {
   margin: 20px 0 10px;
   font-size: 15px;
+}
+
+.evidence-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 4px;
+}
+
+.detail-error {
+  color: #f56c6c;
+}
+
+.detail-muted {
+  color: #909399;
 }
 </style>

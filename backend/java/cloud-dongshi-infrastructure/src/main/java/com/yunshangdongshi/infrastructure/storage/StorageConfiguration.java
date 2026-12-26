@@ -41,6 +41,11 @@ public class StorageConfiguration {
                 .credentialsProvider(credentials)
                 .serviceConfiguration(serviceConfiguration)
                 .build();
-        return new S3ObjectStorageAdapter(properties.bucket(), client, presigner);
+        return new S3ObjectStorageAdapter(
+                properties.bucket(),
+                client,
+                presigner,
+                properties.autoCreateBucketEnabled()
+        );
     }
 }

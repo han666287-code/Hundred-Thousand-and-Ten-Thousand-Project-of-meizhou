@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.29.0
+  version: 0.30.0
   description: >-
     P1 至 P4 已实现业务接口契约。接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
@@ -589,6 +589,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmptyResponse"
+
+  /admin/config-boundaries:
+    get:
+      operationId: getConfigBoundaries
+      summary: 查看已确认配置边界与未确认业务参数禁用状态（需 config:read）
+      responses:
+        "200":
+          description: 可执行配置白名单、未确认边界及外部服务测试/禁用状态；所有未确认项不提供业务默认值
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigBoundaryResponse"
 
   /orders/freight-quote:
     post:
@@ -3779,6 +3791,72 @@ components:
           enum: [STRING, NUMBER, BOOLEAN, JSON]
         configValue:
           type: [string, "null"]
+    ConfigBoundaryItem:
+      type: object
+      properties:
+        domain:
+          type: string
+        gapCode:
+          type: string
+        name:
+          type: string
+        configKey:
+          type: [string, "null"]
+        configType:
+          type: [string, "null"]
+        configValue:
+          type: [string, "null"]
+        version:
+          type: integer
+        configured:
+          type: boolean
+        executionEnabled:
+          type: boolean
+        editable:
+          type: boolean
+        status:
+          type: string
+          enum: [CONFIGURED, NOT_CONFIGURED, DISABLED_UNCONFIRMED]
+        message:
+          type: string
+    ExternalReadiness:
+      type: object
+      properties:
+        domain:
+          type: string
+        gapCode:
+          type: string
+        provider:
+          type: string
+        configured:
+          type: boolean
+        productionEnabled:
+          type: boolean
+        status:
+          type: string
+        message:
+          type: string
+    ConfigBoundaryView:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfigBoundaryItem"
+        externalReadiness:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExternalReadiness"
+    ConfigBoundaryResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ConfigBoundaryView"
     PaymentCreateRequest:
       type: object
       required: [orderNo]

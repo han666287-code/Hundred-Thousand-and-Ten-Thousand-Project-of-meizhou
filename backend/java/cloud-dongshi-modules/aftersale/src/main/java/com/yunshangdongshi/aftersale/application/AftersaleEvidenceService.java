@@ -9,7 +9,9 @@ import com.yunshangdongshi.common.error.ErrorCode;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.system.application.FileService;
 import com.yunshangdongshi.system.domain.FileMetadataRecord;
+import com.yunshangdongshi.village.application.VillageService;
 import com.yunshangdongshi.village.application.VillageOperationalAccessService;
+import com.yunshangdongshi.village.domain.VillageRecord;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,7 @@ public class AftersaleEvidenceService {
     private final PermissionService permissionService;
     private final AftersaleActionService actionService;
     private final VillageOperationalAccessService operationalAccess;
+    private final VillageService villageService;
 
     public AftersaleEvidenceService(
             AftersaleMapper caseMapper,
@@ -36,7 +39,8 @@ public class AftersaleEvidenceService {
             FileService fileService,
             PermissionService permissionService,
             AftersaleActionService actionService,
-            VillageOperationalAccessService operationalAccess
+            VillageOperationalAccessService operationalAccess,
+            VillageService villageService
     ) {
         this.caseMapper = caseMapper;
         this.evidenceMapper = evidenceMapper;
@@ -44,6 +48,7 @@ public class AftersaleEvidenceService {
         this.permissionService = permissionService;
         this.actionService = actionService;
         this.operationalAccess = operationalAccess;
+        this.villageService = villageService;
     }
 
     public void attachInitialEvidence(
@@ -234,11 +239,20 @@ public class AftersaleEvidenceService {
         List<String> normalized = normalizeFileNos(fileNos);
         List<FileMetadataRecord> files = new ArrayList<>();
         boolean hasImage = false;
+        VillageRecord village = villageService.findById(aftersale.getVillageId());
+        if (village == null) {
+            throw new BusinessException(ErrorCode.CONFLICT, "售后所属村庄不存在");
+        }
         for (String fileNo : normalized) {
             if (evidenceMapper.selectByFile(aftersale.getAftersaleNo(), fileNo) != null) {
                 throw new BusinessException(ErrorCode.CONFLICT, "该文件已作为当前售后凭证提交");
             }
-            FileMetadataRecord metadata = fileService.requireOwnedEvidenceFile(uploaderUserId, fileNo);
+            FileMetadataRecord metadata = fileService.bindEvidenceScope(
+                    uploaderUserId,
+                    fileNo,
+                    village.getOrganizationId(),
+                    aftersale.getVillageId()
+            );
             files.add(metadata);
             hasImage = hasImage || metadata.getMimeType().startsWith("image/");
         }

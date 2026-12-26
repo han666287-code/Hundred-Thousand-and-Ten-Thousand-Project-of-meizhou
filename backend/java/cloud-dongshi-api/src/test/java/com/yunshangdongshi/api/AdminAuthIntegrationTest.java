@@ -60,10 +60,17 @@ class AdminAuthIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(springSecurity(springSecurityFilterChain))
                 .build();
+        jdbcTemplate.update("DELETE FROM identity_session");
         jdbcTemplate.update("DELETE FROM org_data_scope");
         jdbcTemplate.update("DELETE FROM org_user_role");
         jdbcTemplate.update("DELETE FROM identity_password_credential");
         jdbcTemplate.update("DELETE FROM identity_user");
+        jdbcTemplate.update("""
+                DELETE FROM org_role_permission
+                WHERE role_id IN (
+                    SELECT id FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'
+                )
+                """);
         jdbcTemplate.update(
                 "DELETE FROM org_role WHERE role_code <> 'VILLAGE_MANAGER'"
         );
@@ -101,6 +108,57 @@ class AdminAuthIntegrationTest {
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data").isArray());
+    }
+
+    @Test
+    void logoutInvalidatesAccessAndRefreshTokens() throws Exception {
+        String loginBody = mockMvc.perform(post("/api/v1/auth/admin/login")
+                        .contentType("application/json")
+                        .content("""
+                                {"username":"admin","password":"StrongPass123!"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String accessToken = JsonPath.read(loginBody, "$.data.accessToken");
+        String refreshToken = JsonPath.read(loginBody, "$.data.refreshToken");
+
+        mockMvc.perform(post("/api/v1/auth/admin/logout")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/users/me/permissions")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/auth/admin/refresh")
+                        .contentType("application/json")
+                        .content("""
+                                {"refreshToken":"%s"}
+                                """.formatted(refreshToken)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void missingOrInvalidRequestParametersReturnBadRequest() throws Exception {
+        String loginBody = mockMvc.perform(post("/api/v1/auth/admin/login")
+                        .contentType("application/json")
+                        .content("""
+                                {"username":"admin","password":"StrongPass123!"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String accessToken = JsonPath.read(loginBody, "$.data.accessToken");
+
+        mockMvc.perform(get("/api/v1/admin/teacher-wallet-exceptions")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400"));
+
+        mockMvc.perform(get("/api/v1/admin/teacher-wallet-exceptions")
+                        .param("organizationId", "not-a-number")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400"));
     }
 
     private Long insertUser() {

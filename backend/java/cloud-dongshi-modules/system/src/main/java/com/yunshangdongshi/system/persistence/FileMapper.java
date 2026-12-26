@@ -59,4 +59,17 @@ public interface FileMapper {
             FROM file_metadata WHERE file_no = #{fileNo}
             """)
     FileMetadataRecord selectMetadata(@Param("fileNo") String fileNo);
+
+    @Update("""
+            UPDATE file_metadata
+            SET organization_id = #{organizationId},
+                village_id = #{villageId},
+                updated_at = CURRENT_TIMESTAMP(3)
+            WHERE file_no = #{fileNo}
+            """)
+    int updateScope(
+            @Param("fileNo") String fileNo,
+            @Param("organizationId") Long organizationId,
+            @Param("villageId") Long villageId
+    );
 }

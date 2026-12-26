@@ -12,20 +12,17 @@ export default defineConfig({
             {
               name: 'element-plus',
               test: /node_modules[\\/]element-plus/,
-              priority: 3,
-              maxSize: 400 * 1024,
+                priority: 2,
             },
             {
               name: 'vue-vendor',
               test: /node_modules[\\/](vue|vue-router|pinia|@vue)/,
-              priority: 2,
-              maxSize: 400 * 1024,
+                priority: 3,
             },
             {
               name: 'http-vendor',
               test: /node_modules[\\/]axios/,
-              priority: 2,
-              maxSize: 400 * 1024,
+                priority: 1,
             },
           ],
         },

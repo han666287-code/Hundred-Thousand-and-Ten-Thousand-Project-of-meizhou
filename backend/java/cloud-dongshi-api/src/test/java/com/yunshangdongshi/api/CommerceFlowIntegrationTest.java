@@ -53,6 +53,7 @@ import com.yunshangdongshi.product.domain.ProductTagRecord;
 import com.yunshangdongshi.review.application.ReviewService;
 import com.yunshangdongshi.review.domain.ProductReviewRecord;
 import com.yunshangdongshi.system.application.ConfigService;
+import com.yunshangdongshi.system.application.ConfigBoundaryService;
 import com.yunshangdongshi.system.application.SensitiveWordService;
 import com.yunshangdongshi.system.domain.ConfigRecord;
 import com.yunshangdongshi.system.domain.SensitiveWordRuleRecord;
@@ -134,6 +135,9 @@ class CommerceFlowIntegrationTest {
 
     @Autowired
     private ConfigService configService;
+
+    @Autowired
+    private ConfigBoundaryService configBoundaryService;
 
     @Autowired
     private IdentityProfileService identityProfileService;
@@ -597,6 +601,103 @@ class CommerceFlowIntegrationTest {
         assertEquals(1, count(
                 "SELECT COUNT(*) FROM shopping_cart_item WHERE user_id = ? AND selected = 1", buyerId
         ));
+    }
+
+    @Test
+    void configBoundariesExposeNoDefaultsAndRejectUnconfirmedKeys() {
+        ConfigBoundaryService.BoundaryView view =
+                configBoundaryService.view(adminId);
+        assertTrue(view.items().stream().anyMatch(item ->
+                "GAP-013".equals(item.gapCode())
+                        && "POINTS".equals(item.domain())
+                        && !item.executionEnabled()
+                        && item.configKey() == null
+                        && item.configValue() == null
+                        && "DISABLED_UNCONFIRMED".equals(item.status())
+        ));
+        assertTrue(view.items().stream().anyMatch(item ->
+                "freight.flat_amount".equals(item.configKey())
+                        && item.executionEnabled()
+                        && item.editable()
+                        && item.configured()
+        ));
+        assertTrue(view.externalReadiness().stream().allMatch(item ->
+                !item.productionEnabled()
+        ));
+
+        BusinessException unconfirmed = assertThrows(
+                BusinessException.class,
+                () -> configService.upsert(
+                        adminId,
+                        new ConfigRecord(
+                                "PLATFORM",
+                                null,
+                                "points.auto.enabled",
+                                "BOOLEAN",
+                                "true",
+                                0
+                        )
+                )
+        );
+        assertEquals(ErrorCode.CONFLICT, unconfirmed.errorCode());
+
+        BusinessException unknown = assertThrows(
+                BusinessException.class,
+                () -> configService.upsert(
+                        adminId,
+                        new ConfigRecord(
+                                "PLATFORM",
+                                null,
+                                "unknown.config",
+                                "BOOLEAN",
+                                "true",
+                                0
+                        )
+                )
+        );
+        assertEquals(ErrorCode.BAD_REQUEST, unknown.errorCode());
+
+        configService.upsert(
+                adminId,
+                new ConfigRecord(
+                        "PLATFORM",
+                        null,
+                        " freight.flat_amount ",
+                        "NUMBER",
+                        "8.00",
+                        0
+                )
+        );
+        assertTrue(configBoundaryService.view(adminId).items().stream()
+                .anyMatch(item ->
+                        "freight.flat_amount".equals(item.configKey())
+                                && "8.00".equals(item.configValue())
+                ));
+
+        configService.upsert(
+                adminId,
+                new ConfigRecord(
+                        "PLATFORM",
+                        null,
+                        "freight.flat_amount",
+                        "NUMBER",
+                        null,
+                        0
+                )
+        );
+        cartService.add(buyerId, villageOne, productA, 1);
+        FreightQuoteView quote = orderService.quoteFreight(
+                buyerId, villageOne, buyerAddressId, null
+        );
+        assertEquals(FreightQuoteStatus.UNCONFIGURED, quote.status());
+        assertNull(quote.freightAmount());
+        assertTrue(configBoundaryService.view(adminId).items().stream()
+                .anyMatch(item ->
+                        "freight.flat_amount".equals(item.configKey())
+                                && !item.configured()
+                                && item.configValue() == null
+                                && "NOT_CONFIGURED".equals(item.status())
+                ));
     }
 
     @Test
@@ -1197,8 +1298,8 @@ class CommerceFlowIntegrationTest {
                 ));
         assertEquals(ErrorCode.BAD_REQUEST, videoWithoutImage.errorCode());
 
-        String imageFile = insertFileMetadata(
-                buyerId, villageOne, "AFT-IMAGE-EVIDENCE", "image/png"
+        String imageFile = insertUnscopedFileMetadata(
+                buyerId, "AFT-IMAGE-EVIDENCE", "image/png"
         );
         AftersaleRecord record = aftersaleService.create(
                 buyerId, order.getOrderNo(), itemId, "RETURN_REFUND", "商品破损",
@@ -1212,6 +1313,11 @@ class CommerceFlowIntegrationTest {
         assertEquals(1, count(
                 "SELECT COUNT(*) FROM aftersale_action WHERE aftersale_no = ? AND action_type = 'CREATE'",
                 record.getAftersaleNo()
+        ));
+        assertEquals(villageOne, jdbcTemplate.queryForObject(
+                "SELECT village_id FROM file_metadata WHERE file_no = ?",
+                Long.class,
+                imageFile
         ));
 
         long villageManager = insertUser("USR-AFTERSALE-EVIDENCE");
@@ -4223,6 +4329,30 @@ class CommerceFlowIntegrationTest {
                     owner_user_id, village_id, business_type, sensitivity, scan_status, status
                 ) VALUES (?, ?, 'asset.bin', ?, 128, ?, ?, ?, 'PRODUCT_ASSET', 'INTERNAL', 'CLEAN', 'ACTIVE')
                 """, fileNo, "p2/media/" + fileNo + ".bin", mime, sha256, ownerUserId, villageId);
+        return fileNo;
+    }
+
+    private String insertUnscopedFileMetadata(
+            long ownerUserId,
+            String fileKey,
+            String mime
+    ) {
+        String fileNo = ("FIL-" + fileKey).replace("-", "");
+        if (fileNo.length() > 64) {
+            fileNo = fileNo.substring(0, 64);
+        }
+        jdbcTemplate.update("""
+                INSERT INTO file_metadata(
+                    file_no, object_key, original_name, mime_type, size_bytes, sha256,
+                    owner_user_id, business_type, sensitivity, scan_status, status
+                ) VALUES (?, ?, 'evidence.bin', ?, 128, ?, ?, 'AFTERSALE_EVIDENCE', 'INTERNAL', 'CLEAN', 'ACTIVE')
+                """,
+                fileNo,
+                "p2/evidence/" + fileNo + ".bin",
+                mime,
+                "e".repeat(64),
+                ownerUserId
+        );
         return fileNo;
     }
 

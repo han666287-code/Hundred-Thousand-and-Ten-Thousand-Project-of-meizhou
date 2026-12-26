@@ -34,20 +34,92 @@ export async function upload(
   return request<UploadedFile>(`/files/${session.uploadNo}/confirm`, { method: 'POST' })
 }
 
+export function mimeTypeForFile(
+  filePath: string,
+  fileType: 'image' | 'video',
+): string {
+  const clean = filePath.split('?')[0].toLowerCase()
+  if (clean.endsWith('.png')) {
+    return 'image/png'
+  }
+  if (clean.endsWith('.webp')) {
+    return 'image/webp'
+  }
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) {
+    return 'image/jpeg'
+  }
+  if (clean.endsWith('.mp4')) {
+    return 'video/mp4'
+  }
+  return fileType === 'video' ? 'video/mp4' : 'image/jpeg'
+}
+
 function readFile(filePath: string): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     wx.getFileSystemManager().readFile({
       filePath,
       success(result) {
-        if (result.data instanceof ArrayBuffer) {
-          resolve(result.data)
-        } else {
-          reject(new Error('文件读取结果不是二进制数据'))
+        const bytes = toArrayBuffer(result.data)
+        if (bytes) {
+          resolve(bytes)
+          return
         }
+        readAsBase64(filePath).then(resolve).catch(() => {
+          reject(new Error(
+            `文件读取结果不是二进制数据（${Object.prototype.toString.call(result.data)}）`,
+          ))
+        })
       },
       fail: reject,
     })
   })
+}
+
+function readAsBase64(filePath: string): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    wx.getFileSystemManager().readFile({
+      filePath,
+      encoding: 'base64',
+      success(result) {
+        if (typeof result.data === 'string') {
+          resolve(wx.base64ToArrayBuffer(result.data))
+          return
+        }
+        const bytes = toArrayBuffer(result.data)
+        if (bytes) {
+          resolve(bytes)
+          return
+        }
+        reject(new Error('base64 文件读取结果不合法'))
+      },
+      fail: reject,
+    })
+  })
+}
+
+function toArrayBuffer(data: unknown): ArrayBuffer | null {
+  if (isArrayBuffer(data)) {
+    return copyBytes(new Uint8Array(data as ArrayBuffer))
+  }
+  if (ArrayBuffer.isView(data)) {
+    return copyBytes(new Uint8Array(
+      data.buffer,
+      data.byteOffset,
+      data.byteLength,
+    ))
+  }
+  return null
+}
+
+function isArrayBuffer(value: unknown): boolean {
+  return value instanceof ArrayBuffer
+    || Object.prototype.toString.call(value) === '[object ArrayBuffer]'
+}
+
+function copyBytes(view: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(view.byteLength)
+  copy.set(view)
+  return copy.buffer
 }
 
 function putFile(url: string, content: ArrayBuffer, mimeType: string): Promise<void> {
@@ -70,6 +142,6 @@ function putFile(url: string, content: ArrayBuffer, mimeType: string): Promise<v
 }
 
 function fileName(path: string): string {
-  const segments = path.split('/')
+  const segments = path.split('?')[0].split('/')
   return segments[segments.length - 1] || 'upload.bin'
 }

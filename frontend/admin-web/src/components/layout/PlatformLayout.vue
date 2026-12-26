@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import ManagementShell from './ManagementShell.vue'
+import { hasAnyPermission, hasPermission } from '../../services/permissions'
+import { useSessionStore } from '../../stores/session'
+
+const session = useSessionStore()
 </script>
 
 <template>
@@ -16,6 +20,51 @@ import ManagementShell from './ManagementShell.vue'
     <el-menu-item index="/platform/aftersales">售后管理</el-menu-item>
     <el-menu-item index="/platform/payments">支付配置</el-menu-item>
     <el-menu-item index="/platform/freight">运费规则</el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'config:read')"
+      index="/platform/config-boundaries"
+    >
+      配置边界
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasAnyPermission(session.permissions, [
+        'teacher:wallet:read',
+        'teacher:wallet:report:read',
+        'teacher:wallet:issue:request',
+        'teacher:wallet:migrate',
+        'teacher:wallet:correct:request',
+      ])"
+      index="/platform/teacher-wallets"
+    >
+      教师虚拟币
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasAnyPermission(session.permissions, [
+        'finance:commission:read',
+        'finance:report:read',
+      ])"
+      index="/platform/finance"
+    >
+      财务与佣金
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasAnyPermission(session.permissions, [
+        'payment:reconciliation:read',
+        'finance:commission:read',
+      ])"
+      index="/platform/reconciliation"
+    >
+      支付退款对账
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasAnyPermission(session.permissions, [
+        'village:operations:read',
+        'village:supervision:read',
+      ])"
+      index="/platform/operations"
+    >
+      村级经营监督
+    </el-menu-item>
   </ManagementShell>
 </template>
 
