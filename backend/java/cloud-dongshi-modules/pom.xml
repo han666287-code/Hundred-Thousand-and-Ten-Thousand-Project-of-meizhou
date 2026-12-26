@@ -26,6 +26,8 @@
         <module>review</module>
         <module>teacher-wallet</module>
         <module>finance</module>
+        <module>automobile</module>
+        <module>tourism</module>
     </modules>
 </project>
 

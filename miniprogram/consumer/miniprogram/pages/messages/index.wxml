@@ -1,0 +1,40 @@
+<view class="page">
+  <view class="page-head">
+    <view>
+      <view class="page-title">消息中心</view>
+      <view class="page-note">业务消息与公告历史分别保留</view>
+    </view>
+    <view wx:if="{{unreadCount}}" class="unread-badge">
+      {{unreadCount}} 条未读
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="state">加载中...</view>
+
+  <view wx:if="{{error && !loading}}" class="state error-state">
+    <view class="error">{{error}}</view>
+    <button size="mini" bindtap="load">重试</button>
+  </view>
+
+  <view wx:if="{{!loading && !error && !items.length}}" class="state">
+    暂无消息
+  </view>
+
+  <view
+    wx:for="{{items}}"
+    wx:key="itemNo"
+    class="message-card {{item.readStatus === 'UNREAD' ? 'unread' : ''}}"
+    data-item-no="{{item.itemNo}}"
+    bindtap="onItemTap"
+  >
+    <view class="message-head">
+      <view class="message-title">{{item.title}}</view>
+      <view wx:if="{{item.readStatus === 'UNREAD'}}" class="dot"></view>
+    </view>
+    <view class="message-meta">
+      <text class="type-tag">{{item.typeLabel}}</text>
+      <text>{{item.publisherName}}</text>
+    </view>
+    <view class="message-content">{{item.content}}</view>
+  </view>
+</view>

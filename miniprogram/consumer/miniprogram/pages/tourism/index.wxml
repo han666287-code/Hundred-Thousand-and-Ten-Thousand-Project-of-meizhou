@@ -1,0 +1,77 @@
+<view class="page">
+  <view class="page-head">
+    <view class="page-title">平远文旅</view>
+    <view class="page-note">景点、攻略、美食、住宿与农旅体验</view>
+  </view>
+
+  <view class="search-bar">
+    <input
+      class="search-input"
+      placeholder="搜索标题、摘要或正文"
+      value="{{keyword}}"
+      bindinput="onKeywordInput"
+      confirm-type="search"
+      bindconfirm="load"
+    />
+    <button size="mini" bindtap="load" data-reset="1">查询</button>
+  </view>
+
+  <scroll-view class="category-scroll" scroll-x>
+    <view class="category-row">
+      <view
+        class="category-chip {{categoryCode === '' ? 'active' : ''}}"
+        data-category-code=""
+        bindtap="onCategoryTap"
+      >
+        全部
+      </view>
+      <view
+        wx:for="{{categories}}"
+        wx:key="categoryCode"
+        class="category-chip {{categoryCode === item.categoryCode ? 'active' : ''}}"
+        data-category-code="{{item.categoryCode}}"
+        bindtap="onCategoryTap"
+      >
+        {{item.categoryName}}
+      </view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{loading}}" class="state">加载中...</view>
+
+  <view wx:if="{{error && !loading}}" class="state error-state">
+    <view class="error">{{error}}</view>
+    <button size="mini" bindtap="load">重试</button>
+  </view>
+
+  <view
+    wx:for="{{items}}"
+    wx:key="contentNo"
+    class="content-card"
+    data-content-no="{{item.contentNo}}"
+    bindtap="onContentTap"
+  >
+    <image
+      wx:if="{{item.coverImageUrl}}"
+      class="cover"
+      src="{{item.coverImageUrl}}"
+      mode="aspectFill"
+    />
+    <view wx:else class="cover placeholder">{{item.categoryName}}</view>
+    <view class="content-body">
+      <view class="category-line">{{item.categoryName}} · {{item.scopeText}}</view>
+      <view class="title">{{item.title}}</view>
+      <view wx:if="{{item.summary}}" class="summary">{{item.summary}}</view>
+      <view class="meta">来源：{{item.sourceName}}</view>
+      <view class="meta">有效期：{{item.validityText}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{!loading && !error && !items.length}}" class="state">
+    暂无符合条件的文旅内容
+  </view>
+  <view wx:if="{{loadingMore}}" class="footer-note">加载更多...</view>
+  <view wx:if="{{items.length && items.length >= total}}" class="footer-note">
+    已展示全部 {{total}} 条内容
+  </view>
+</view>

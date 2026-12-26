@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ManagementShell from './ManagementShell.vue'
-import { hasAnyPermission } from '../../services/permissions'
+import { hasAnyPermission, hasPermission } from '../../services/permissions'
 import { useSessionStore } from '../../stores/session'
 
 const session = useSessionStore()
@@ -48,6 +48,30 @@ const session = useSessionStore()
       index="/village/operations"
     >
       经营看板
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'tourism:read')"
+      index="/village/tourism"
+    >
+      本村文旅
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'analytics:read')"
+      index="/village/analytics"
+    >
+      本村统计
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'share:read')"
+      index="/village/shares"
+    >
+      分享与归因
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'announcement:read')"
+      index="/village/announcements"
+    >
+      消息与公告
     </el-menu-item>
   </ManagementShell>
 </template>

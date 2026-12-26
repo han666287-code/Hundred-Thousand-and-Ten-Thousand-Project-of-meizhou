@@ -3,7 +3,16 @@
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <view wx:for="{{products}}" wx:key="id" class="item">
     <view class="name">{{item.name}}</view>
-    <view>¥{{item.salePrice}} · {{item.origin}}</view>
+    <view class="meta">¥{{item.salePrice}} · {{item.origin}}</view>
+    <button
+      class="share-button"
+      size="mini"
+      loading="{{sharingId === item.id}}"
+      data-product-id="{{item.id}}"
+      bindtap="shareProduct"
+    >
+      分享商品
+    </button>
   </view>
   <view wx:if="{{!loading && !products.length}}">暂无在售商品</view>
 </view>

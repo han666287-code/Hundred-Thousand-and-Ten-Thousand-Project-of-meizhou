@@ -74,6 +74,65 @@ const router = createRouter({
           meta: { permission: 'config:read' },
         },
         {
+          path: 'government-columns',
+          component: () => import(
+            '../../modules/government/views/GovernmentColumnsView.vue'
+          ),
+          meta: { permission: 'government:read' },
+        },
+        {
+          path: 'automobile',
+          component: () => import(
+            '../../modules/automobile/views/AutomobileWorkbenchView.vue'
+          ),
+          props: { workspace: 'PLATFORM' },
+          meta: { permission: 'automobile:read' },
+        },
+        {
+          path: 'tourism-content',
+          component: () => import(
+            '../../modules/tourism/views/TourismContentView.vue'
+          ),
+          props: { workspace: 'PLATFORM' },
+          meta: { permission: 'tourism:read' },
+        },
+        {
+          path: 'tourism-collection-boundary',
+          component: () => import(
+            '../../modules/system/views/BlockedCapabilityView.vue'
+          ),
+          props: {
+            title: '文旅外部采集',
+            gapCode: 'GAP-017',
+            status: '来源许可、采集任务和候选审核规则未确认',
+            detail: '当前不提供来源登记、外部抓取、候选生成或自动发布入口；商品采集保持禁止。',
+          },
+          meta: { permission: 'tourism:read' },
+        },
+        {
+          path: 'analytics',
+          component: () => import(
+            '../../modules/analytics/views/AnalyticsView.vue'
+          ),
+          props: { mode: 'PLATFORM' },
+          meta: { permission: 'analytics:read' },
+        },
+        {
+          path: 'shares',
+          component: () => import(
+            '../../modules/shares/views/ShareAdminView.vue'
+          ),
+          props: { workspace: 'PLATFORM' },
+          meta: { permission: 'share:read' },
+        },
+        {
+          path: 'announcements',
+          component: () => import(
+            '../../modules/messages/views/AnnouncementManagementView.vue'
+          ),
+          meta: { permission: 'announcement:read' },
+        },
+        {
           path: 'teacher-wallets',
           component: () => import(
             '../../modules/teacher-wallet/views/TeacherWalletView.vue'
@@ -184,6 +243,37 @@ const router = createRouter({
             ],
           },
         },
+        {
+          path: 'tourism',
+          component: () => import(
+            '../../modules/tourism/views/TourismContentView.vue'
+          ),
+          props: { workspace: 'VILLAGE' },
+          meta: { permission: 'tourism:read' },
+        },
+        {
+          path: 'analytics',
+          component: () => import(
+            '../../modules/analytics/views/AnalyticsView.vue'
+          ),
+          props: { mode: 'VILLAGE' },
+          meta: { permission: 'analytics:read' },
+        },
+        {
+          path: 'shares',
+          component: () => import(
+            '../../modules/shares/views/ShareAdminView.vue'
+          ),
+          props: { workspace: 'VILLAGE' },
+          meta: { permission: 'share:read' },
+        },
+        {
+          path: 'announcements',
+          component: () => import(
+            '../../modules/messages/views/AnnouncementManagementView.vue'
+          ),
+          meta: { permission: 'announcement:read' },
+        },
       ],
     },
     {
@@ -195,6 +285,41 @@ const router = createRouter({
           path: '',
           component: () => import('../../views/ManagementHomeView.vue'),
           props: { title: '广汽管理工作台' },
+        },
+        {
+          path: 'automobile',
+          component: () => import(
+            '../../modules/automobile/views/AutomobileWorkbenchView.vue'
+          ),
+          props: { workspace: 'GAC' },
+          meta: { permission: 'automobile:read' },
+        },
+        {
+          path: 'analytics',
+          component: () => import(
+            '../../modules/analytics/views/AnalyticsView.vue'
+          ),
+          props: { mode: 'GAC' },
+          meta: { permission: 'analytics:automobile:read' },
+        },
+        {
+          path: 'points-boundary',
+          component: () => import(
+            '../../modules/system/views/BlockedCapabilityView.vue'
+          ),
+          props: {
+            title: '广汽积分',
+            gapCode: 'GAP-013',
+            status: '积分获取、适用车型、上限、申请和抵扣规则未确认',
+            detail: '当前不提供积分账户、自动发放、抵扣、人工调整或优惠申请入口；规则未配置不执行积分动作。',
+          },
+        },
+        {
+          path: 'announcements',
+          component: () => import(
+            '../../modules/messages/views/AnnouncementManagementView.vue'
+          ),
+          meta: { permission: 'announcement:read' },
         },
       ],
     },

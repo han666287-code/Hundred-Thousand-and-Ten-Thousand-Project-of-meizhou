@@ -31,7 +31,8 @@ public class OrderController {
     ) {
         return ApiResponse.success(service.create(
                 Long.parseLong(auth.getName()), request.villageId(), idempotencyKey,
-                request.addressId(), contact(request), request.remark()
+                request.addressId(), contact(request), request.remark(),
+                request.shareCode()
         ), RequestContext.currentRequestId());
     }
 
@@ -118,7 +119,8 @@ public class OrderController {
             @Size(max = 50) String receiverCity,
             @Size(max = 50) String receiverDistrict,
             @Size(max = 500) String receiverDetailAddress,
-            @Size(max = 100) String remark
+            @Size(max = 100) String remark,
+            @Size(max = 64) String shareCode
     ) {
     }
 

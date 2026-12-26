@@ -1,0 +1,22 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="state">加载中...</view>
+  <view wx:if="{{error && !loading}}" class="state error-state">
+    <view class="error">{{error}}</view>
+    <button size="mini" bindtap="load">重试</button>
+  </view>
+
+  <view wx:if="{{share}}" class="share-card">
+    <view class="eyebrow">商品分享</view>
+    <view class="title">{{share.targetName}}</view>
+    <view class="meta">商品编号：{{share.targetNo}}</view>
+    <view class="meta">分享码：{{share.shareCode}}</view>
+    <view class="meta">来源：{{share.source}}</view>
+    <view class="notice">
+      访问记录只表示打开过分享目标，不代表成交；订单来源仅由真实订单创建写入。
+    </view>
+    <view class="actions">
+      <button bindtap="copyShareCode">复制分享码</button>
+      <button type="primary" bindtap="openCatalog">进入商城</button>
+    </view>
+  </view>
+</view>

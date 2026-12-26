@@ -1,0 +1,92 @@
+<view class="page">
+  <view class="page-head">
+    <view class="page-title">广汽汽车</view>
+    <view class="page-note">车型展示、购车咨询和试驾意向</view>
+  </view>
+
+  <view class="search-bar">
+    <input
+      class="search-input"
+      placeholder="搜索车型名称或摘要"
+      value="{{keyword}}"
+      bindinput="onKeywordInput"
+      confirm-type="search"
+      bindconfirm="load"
+    />
+    <button class="search-button" size="mini" bindtap="load">查询</button>
+  </view>
+
+  <view class="picker-row">
+    <picker
+      mode="selector"
+      range="{{brandOptions}}"
+      range-key="label"
+      value="{{selectedBrandIndex}}"
+      bindchange="onBrandChange"
+    >
+      <view class="picker-item">{{brandOptions[selectedBrandIndex].label}}</view>
+    </picker>
+    <picker
+      mode="selector"
+      range="{{categoryOptions}}"
+      value="{{selectedCategoryIndex}}"
+      bindchange="onCategoryChange"
+    >
+      <view class="picker-item">{{categoryOptions[selectedCategoryIndex]}}</view>
+    </picker>
+  </view>
+
+  <view wx:if="{{loading}}" class="state">加载中...</view>
+
+  <view wx:if="{{error && !loading}}" class="state error-state">
+    <view class="error">{{error}}</view>
+    <button size="mini" bindtap="load">重试</button>
+  </view>
+
+  <view wx:if="{{campaigns.length}}" class="campaign-section">
+    <view class="section-title">当前活动</view>
+    <view
+      wx:for="{{campaigns}}"
+      wx:key="campaignNo"
+      class="campaign-card"
+      data-campaign-no="{{item.campaignNo}}"
+      bindtap="onCampaignTap"
+    >
+      <view class="campaign-title">{{item.title}}</view>
+      <view class="campaign-summary">{{item.summary || item.ruleText}}</view>
+      <view class="campaign-meta">
+        {{item.modelName || '通用活动'}} · {{item.registrationEnabled ? '开放报名' : '仅展示'}}
+      </view>
+    </view>
+  </view>
+
+  <view class="section-title">车型列表</view>
+  <view
+    wx:for="{{models}}"
+    wx:key="modelNo"
+    class="model-card"
+    data-model-no="{{item.modelNo}}"
+    bindtap="onModelTap"
+  >
+    <image
+      wx:if="{{item.coverUrl}}"
+      class="model-image"
+      src="{{item.coverUrl}}"
+      mode="aspectFill"
+    />
+    <view wx:else class="model-image placeholder">广汽</view>
+    <view class="model-info">
+      <view class="model-name">{{item.brandName}} {{item.modelName}}</view>
+      <view class="model-meta">{{item.categoryCode}} · {{item.summary || '车型资料'}}</view>
+      <view class="model-price">{{item.priceText}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{!loading && !error && !models.length}}" class="state">
+    暂无符合条件的车型
+  </view>
+
+  <view wx:if="{{models.length}}" class="footer-note">
+    平台仅提供汽车展示、咨询和试驾意向，不提供线上整车交易
+  </view>
+</view>

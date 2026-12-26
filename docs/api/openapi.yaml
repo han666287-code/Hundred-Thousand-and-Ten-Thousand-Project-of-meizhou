@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: 云上东石业务 API
-  version: 0.30.0
+  version: 0.38.0
   description: >-
-    P1 至 P4 已实现业务接口契约。接口按当前代码真实路径登记；
+    P1 至 P5-010 已实现业务接口契约。接口按当前代码真实路径登记；
     真实支付未启用，支付回调仅接受 Sandbox 测试签名。
 servers:
   - url: /api/v1
@@ -2974,6 +2974,2009 @@ paths:
               schema:
                 $ref: "#/components/schemas/VillageManagerRevokeResponse"
 
+  /automobile/brands:
+    get:
+      operationId: listPublicAutomobileBrands
+      summary: 查询已启用的广汽品牌列表（公开）
+      responses:
+        "200":
+          description: 已启用的广汽品牌
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileBrandListResponse"
+
+  /automobile/categories:
+    get:
+      operationId: listPublicAutomobileCategories
+      summary: 查询已上架车型的分类列表（公开）
+      responses:
+        "200":
+          description: 已上架车型的分类编码列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCategoryListResponse"
+
+  /automobile/models:
+    get:
+      operationId: listPublicAutomobileModels
+      summary: 搜索已上架的广汽车型（公开）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: brandId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: categoryCode
+          in: query
+          schema:
+            type: string
+            maxLength: 32
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 已上架车型分页结果；未上架或不满足已启用品牌的记录不返回
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileModelPageResponse"
+
+  /automobile/models/{modelNo}:
+    get:
+      operationId: getPublicAutomobileModel
+      summary: 查询已上架广汽车型详情（公开）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 车型详情；仅 ON_SHELF 且品牌启用的车型可见
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileModelDetailResponse"
+
+  /admin/automobile/brands:
+    get:
+      operationId: listAdminAutomobileBrands
+      summary: 查询广汽品牌列表（需 automobile:read）
+      responses:
+        "200":
+          description: 全部广汽品牌
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileBrandListResponse"
+    post:
+      operationId: createAutomobileBrand
+      summary: 新建广汽品牌（需 automobile:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileBrandRequest"
+      responses:
+        "200":
+          description: 新建结果；brandGroup 固定为 GAC
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileBrandResponse"
+
+  /admin/automobile/brands/{brandNo}:
+    put:
+      operationId: updateAutomobileBrand
+      summary: 更新广汽品牌、排序或启停状态（需 automobile:manage）
+      parameters:
+        - name: brandNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileBrandRequest"
+      responses:
+        "200":
+          description: 更新结果；不允许维护非 GAC 品牌
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileBrandResponse"
+
+  /admin/automobile/models:
+    get:
+      operationId: listAdminAutomobileModels
+      summary: 查询全部广汽车型（需 automobile:read）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: brandId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: categoryCode
+          in: query
+          schema:
+            type: string
+            maxLength: 32
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, ON_SHELF, OFF_SHELF]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 管理端车型分页结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileModelPageResponse"
+    post:
+      operationId: createAutomobileModel
+      summary: 新建广汽车型草稿（需 automobile:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileModelRequest"
+      responses:
+        "200":
+          description: 新建草稿；同一品牌下车型名称唯一
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileModelDetailResponse"
+
+  /admin/automobile/models/{modelNo}:
+    get:
+      operationId: getAdminAutomobileModel
+      summary: 查看车型详情、关联凭证和价格历史（需 automobile:read）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 管理端车型详情；下架车型仍返回图片、颜色、版本和价格关联
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileModelDetailResponse"
+    put:
+      operationId: updateAutomobileModel
+      summary: 更新车型资料（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileModelRequest"
+      responses:
+        "200":
+          description: 更新结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileModelDetailResponse"
+
+  /admin/automobile/models/{modelNo}/media:
+    put:
+      operationId: replaceAutomobileModelMedia
+      summary: 替换车型图片列表（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileMediaRequest"
+      responses:
+        "200":
+          description: 按顺序保存的车型图片；文件必须为本人受控且可用的图片
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileMediaResponse"
+
+  /admin/automobile/models/{modelNo}/colors:
+    post:
+      operationId: addAutomobileModelColor
+      summary: 添加车型颜色（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileColorRequest"
+      responses:
+        "200":
+          description: 新颜色
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileColorResponse"
+
+  /admin/automobile/models/{modelNo}/colors/{colorId}:
+    put:
+      operationId: updateAutomobileModelColor
+      summary: 更新车型颜色、排序或状态（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: colorId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileColorRequest"
+      responses:
+        "200":
+          description: 更新后的颜色
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileColorResponse"
+
+  /admin/automobile/models/{modelNo}/versions:
+    post:
+      operationId: addAutomobileModelVersion
+      summary: 添加车型版本（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileVersionRequest"
+      responses:
+        "200":
+          description: 新版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileVersionResponse"
+
+  /admin/automobile/models/{modelNo}/versions/{versionId}:
+    put:
+      operationId: updateAutomobileModelVersion
+      summary: 更新车型版本、排序或状态（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileVersionRequest"
+      responses:
+        "200":
+          description: 更新后的版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileVersionResponse"
+
+  /admin/automobile/models/{modelNo}/prices:
+    get:
+      operationId: listAutomobileModelPrices
+      summary: 查询车型价格来源历史（需 automobile:read）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 按报价时间倒序的价格记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobilePriceListResponse"
+    post:
+      operationId: recordAutomobileModelPrice
+      summary: 追加车型指导价或经销商报价及来源时间（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobilePriceRequest"
+      responses:
+        "200":
+          description: 追加后的价格记录；必须包含来源和时间
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobilePriceResponse"
+
+  /admin/automobile/models/{modelNo}/publish:
+    post:
+      operationId: publishAutomobileModel
+      summary: 上架车型（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 上架结果；品牌停用时拒绝
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileModelDetailResponse"
+
+  /admin/automobile/models/{modelNo}/off-shelf:
+    post:
+      operationId: offShelfAutomobileModel
+      summary: 下架车型并保留全部关联（需 automobile:manage）
+      parameters:
+        - name: modelNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 下架结果；图片、颜色、版本和价格历史不删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileModelDetailResponse"
+
+  /automobile/consultations:
+    post:
+      operationId: createAutomobileConsultation
+      summary: 提交广汽购车咨询（需登录）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileConsultationRequest"
+      responses:
+        "200":
+          description: 咨询记录号与归并线索号；每次咨询独立留存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileConsultationCreatedResponse"
+
+  /automobile/test-drives:
+    post:
+      operationId: createAutomobileTestDriveIntent
+      summary: 提交广汽试驾意向（需登录，不代表预约确认）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileTestDriveRequest"
+      responses:
+        "200":
+          description: 试驾意向记录；状态固定 REQUESTED，具体时间和地点由工作人员后续联系确认
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileTestDriveCreatedResponse"
+
+  /admin/automobile/leads:
+    get:
+      operationId: listAdminAutomobileLeads
+      summary: 查看广汽客户线索（需 automobile:read）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: assignmentStatus
+          in: query
+          schema:
+            type: string
+            enum: [UNASSIGNED, ASSIGNED]
+        - name: assignedUserId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 线索分页；列表仅返回手机号后四位
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileLeadPageResponse"
+
+  /admin/automobile/leads/{leadNo}:
+    get:
+      operationId: getAdminAutomobileLead
+      summary: 查看线索详情、联系信息和全部咨询/试驾/跟进（需 automobile:read）
+      parameters:
+        - name: leadNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 线索详情；查看联系信息写入审计，且不下架车型的历史记录仍保留
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileLeadDetailResponse"
+
+  /admin/automobile/leads/{leadNo}/assign:
+    post:
+      operationId: assignAutomobileLead
+      summary: 人工分配或重新分配广汽客户线索（需 automobile:manage）
+      parameters:
+        - name: leadNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileLeadAssignRequest"
+      responses:
+        "200":
+          description: 分配结果；被分配人必须为启用且具有 gac:access 的账号
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileLeadSummaryResponse"
+
+  /admin/automobile/leads/{leadNo}/follow-ups:
+    post:
+      operationId: addAutomobileLeadFollowUp
+      summary: 记录广汽客户线索人工跟进（需 automobile:manage）
+      parameters:
+        - name: leadNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileFollowUpRequest"
+      responses:
+        "200":
+          description: 跟进记录；下次跟进时间为人工填写，不触发自动提醒
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileFollowUpResponse"
+
+  /admin/automobile/consultations:
+    get:
+      operationId: listAdminAutomobileConsultations
+      summary: 查看广汽咨询记录（需 automobile:read）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: modelId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 咨询记录分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileConsultationPageResponse"
+
+  /admin/automobile/test-drives:
+    get:
+      operationId: listAdminAutomobileTestDrives
+      summary: 查看广汽试驾意向记录（需 automobile:read）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: modelId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 试驾意向分页；记录状态为 REQUESTED，不代表确认
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileTestDrivePageResponse"
+
+  /admin/automobile/reminder-config:
+    get:
+      operationId: getAutomobileReminderConfig
+      summary: 查看广汽线索未跟进提醒配置（需 automobile:read）
+      responses:
+        "200":
+          description: 提醒配置；默认禁用且未跟进小时数为空，automaticDispatch 固定 false
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileReminderConfigResponse"
+    put:
+      operationId: updateAutomobileReminderConfig
+      summary: 维护广汽线索未跟进提醒配置（需 automobile:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileReminderConfigRequest"
+      responses:
+        "200":
+          description: 更新结果；启用时必须显式配置正整数小时数，不执行自动提醒任务
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileReminderConfigResponse"
+
+  /automobile/campaigns:
+    get:
+      operationId: listPublicAutomobileCampaigns
+      summary: 查询已发布的广汽活动列表（公开）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: modelId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 已发布活动分页；规则来自当前版本 JSON，不解释资格、积分或名额规则
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignPageResponse"
+
+  /automobile/campaigns/{campaignNo}:
+    get:
+      operationId: getPublicAutomobileCampaign
+      summary: 查询已发布广汽活动详情（公开）
+      parameters:
+        - name: campaignNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 已发布活动详情及当前规则版本；草稿或下架活动不可见
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignResponse"
+
+  /automobile/campaigns/{campaignNo}/registrations:
+    post:
+      operationId: registerAutomobileCampaign
+      summary: 提交广汽活动报名（需登录）
+      parameters:
+        - name: campaignNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileCampaignRegistrationRequest"
+      responses:
+        "200":
+          description: 报名提交事实；状态固定 SUBMITTED，不代表资格通过、积分发放或预约确认
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignRegistrationCreatedResponse"
+
+  /admin/automobile/campaigns:
+    get:
+      operationId: listAdminAutomobileCampaigns
+      summary: 查询广汽活动及规则版本（需 automobile:read）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, PUBLISHED, OFF_SHELF]
+        - name: modelId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 活动分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignPageResponse"
+    post:
+      operationId: createAutomobileCampaign
+      summary: 新建广汽活动草稿及规则版本（需 automobile:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileCampaignRequest"
+      responses:
+        "200":
+          description: 活动草稿；规则保存为版本 1，不解释或执行未确认业务规则
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignResponse"
+
+  /admin/automobile/campaigns/{campaignNo}:
+    get:
+      operationId: getAdminAutomobileCampaign
+      summary: 查看广汽活动详情（需 automobile:read）
+      parameters:
+        - name: campaignNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 活动详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignResponse"
+    put:
+      operationId: updateAutomobileCampaign
+      summary: 更新活动草稿并追加规则版本（需 automobile:manage）
+      parameters:
+        - name: campaignNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomobileCampaignRequest"
+      responses:
+        "200":
+          description: 更新结果；仅 DRAFT 可更新，每次更新追加不可覆盖的规则版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignResponse"
+
+  /admin/automobile/campaigns/{campaignNo}/publish:
+    post:
+      operationId: publishAutomobileCampaign
+      summary: 发布广汽活动（需 automobile:manage）
+      parameters:
+        - name: campaignNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 发布结果；registrationEnabled 可独立为 false
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignResponse"
+
+  /admin/automobile/campaigns/{campaignNo}/off-shelf:
+    post:
+      operationId: offShelfAutomobileCampaign
+      summary: 下架广汽活动并保留报名和规则版本（需 automobile:manage）
+      parameters:
+        - name: campaignNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 下架结果；历史报名和规则快照不删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignResponse"
+
+  /admin/automobile/campaigns/{campaignNo}/registrations:
+    get:
+      operationId: listAdminAutomobileCampaignRegistrations
+      summary: 查看广汽活动报名（需 automobile:read）
+      parameters:
+        - name: campaignNo
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 报名分页；包含提交时规则版本和数据快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileCampaignRegistrationPageResponse"
+
+  /admin/automobile/reports/conversion:
+    get:
+      operationId: getAutomobileConversionReport
+      summary: 查询广汽浏览、咨询和试驾意向转化事实（需 automobile:read）
+      parameters:
+        - name: fromInclusive
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: toExclusive
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: modelId
+          in: query
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 版本化只读事实统计；浏览为详情接口原始访问次数，试驾为未确认意向
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomobileConversionReportResponse"
+
+  /admin/automobile/reports/export:
+    get:
+      operationId: exportAutomobileReport
+      summary: 导出广汽线索、咨询、试驾、报名或转化报表（需 automobile:report:export）
+      parameters:
+        - name: reportType
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [LEADS, CONSULTATIONS, TEST_DRIVES, CAMPAIGN_REGISTRATIONS, CONVERSION]
+        - name: fromInclusive
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: toExclusive
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: modelId
+          in: query
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: XLSX 文件；导出任务和审计留痕，平台只读管理员无导出权限
+          headers:
+            X-Export-No:
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+
+  /tourism/categories:
+    get:
+      operationId: listPublicTourismCategories
+      summary: 查询启用的文旅分类（公开）
+      responses:
+        "200":
+          description: 按排序返回启用的文旅分类
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismCategoryListResponse"
+
+  /tourism/contents:
+    get:
+      operationId: listPublicTourismContents
+      summary: 查询有效期内已发布的文旅内容（公开）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: categoryCode
+          in: query
+          schema:
+            type: string
+            maxLength: 32
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 公共内容和启用村庄的已发布内容；下架、草稿、失效或停用村庄内容不返回
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismPublicContentPageResponse"
+
+  /tourism/contents/{contentNo}:
+    get:
+      operationId: getPublicTourismContent
+      summary: 查询已发布文旅内容详情（公开）
+      parameters:
+        - name: contentNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 当前已发布版本、来源、有效期和脱敏后的公开字段
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismPublicContentDetailResponse"
+
+  /admin/tourism/categories:
+    get:
+      operationId: listAdminTourismCategories
+      summary: 查询全部文旅分类（需 tourism:read）
+      responses:
+        "200":
+          description: 包含停用分类
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismCategoryListResponse"
+    post:
+      operationId: createTourismCategory
+      summary: 新建文旅分类（需 tourism:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TourismCategoryRequest"
+      responses:
+        "200":
+          description: 新建分类；编码和名称唯一
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismCategoryResponse"
+
+  /admin/tourism/categories/{categoryCode}:
+    put:
+      operationId: updateTourismCategory
+      summary: 更新文旅分类名称、排序和启停（需 tourism:manage）
+      parameters:
+        - name: categoryCode
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TourismCategoryUpdateRequest"
+      responses:
+        "200":
+          description: 更新结果；分类编码不可修改
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismCategoryResponse"
+
+  /admin/tourism/contents:
+    get:
+      operationId: listAdminTourismContents
+      summary: 查询文旅内容及当前版本（需 tourism:read 和数据范围）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: scopeType
+          in: query
+          schema:
+            type: string
+            enum: [PUBLIC, VILLAGE]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, PUBLISHED, OFF_SHELF]
+        - name: categoryCode
+          in: query
+          schema:
+            type: string
+            maxLength: 32
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 平台按授权读取全部；村级负责人仅返回公共内容和授权村庄内容
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismContentSummaryPageResponse"
+    post:
+      operationId: createTourismContent
+      summary: 新建公共或村级文旅内容草稿（需对应管理权限）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TourismContentRequest"
+      responses:
+        "200":
+          description: 新建内容与 revision 1；公共内容由平台管理，村级内容只能由当前有效负责人写入
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismAdminContentDetailResponse"
+
+  /admin/tourism/contents/{contentNo}:
+    get:
+      operationId: getAdminTourismContent
+      summary: 查看文旅内容、全部版本和发布/审核记录（需 tourism:read）
+      parameters:
+        - name: contentNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 管理详情；村级内容执行 Data Scope 拒绝
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismAdminContentDetailResponse"
+    put:
+      operationId: updateTourismContent
+      summary: 更新文旅内容并追加不可覆盖版本（需对应管理权限）
+      parameters:
+        - name: contentNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TourismContentRequest"
+      responses:
+        "200":
+          description: 无论是否已发布均追加新版本；已发布版本在审核通过并重新发布前保持公开
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismAdminContentDetailResponse"
+
+  /admin/tourism/contents/{contentNo}/submit-review:
+    post:
+      operationId: submitTourismContentReview
+      summary: 提交公共文旅内容人工审核（需 tourism:manage）
+      parameters:
+        - name: contentNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 公共内容进入 PENDING_REVIEW；村级内容首次发布无需事前审核
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismAdminContentDetailResponse"
+
+  /admin/tourism/contents/{contentNo}/review:
+    post:
+      operationId: reviewTourismContent
+      summary: 审核公共内容或平台下架后的村级修正版本（需 tourism:review）
+      parameters:
+        - name: contentNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TourismReviewRequest"
+      responses:
+        "200":
+          description: 人工审核结果；驳回原因必填，不自动发布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismAdminContentDetailResponse"
+
+  /admin/tourism/contents/{contentNo}/publish:
+    post:
+      operationId: publishTourismContent
+      summary: 发布文旅内容当前版本
+      parameters:
+        - name: contentNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 公共内容须已审核；村级内容由有效负责人直接发布，平台下架后的修正版本须平台审核
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismAdminContentDetailResponse"
+
+  /admin/tourism/contents/{contentNo}/off-shelf:
+    post:
+      operationId: offShelfTourismContent
+      summary: 下架文旅内容并记录原因
+      parameters:
+        - name: contentNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TourismOffShelfRequest"
+      responses:
+        "200":
+          description: 平台可监督下架全部内容；村级负责人只能下架本村内容；历史版本保留
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TourismAdminContentDetailResponse"
+
+  /announcements:
+    get:
+      operationId: listPublicAnnouncements
+      summary: 查询已发布公告（公开）
+      parameters:
+        - name: scene
+          in: query
+          schema:
+            type: string
+            enum: [GENERAL, AUTOMOBILE]
+            default: GENERAL
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: GENERAL 返回平台公告和指定村庄公告；AUTOMOBILE 只返回广汽公告
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnnouncementPageResponse"
+
+  /announcements/{announcementNo}:
+    get:
+      operationId: getPublicAnnouncement
+      summary: 查询已发布公告详情（公开）
+      parameters:
+        - name: announcementNo
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: scene
+          in: query
+          schema:
+            type: string
+            enum: [GENERAL, AUTOMOBILE]
+            default: GENERAL
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 公告正文、发布主体和范围；不可见返回 404
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicAnnouncementResponse"
+
+  /messages:
+    get:
+      operationId: listUserMessages
+      summary: 查询当前用户消息中心（需登录）
+      parameters:
+        - name: scene
+          in: query
+          schema:
+            type: string
+            enum: [GENERAL, AUTOMOBILE]
+            default: GENERAL
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 聚合当前用户业务消息和其可见公告；站内历史独立于订阅发送结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserInboxPageResponse"
+
+  /messages/unread-count:
+    get:
+      operationId: getUserUnreadMessageCount
+      summary: 查询当前用户未读消息数（需登录）
+      parameters:
+        - name: scene
+          in: query
+          schema:
+            type: string
+            enum: [GENERAL, AUTOMOBILE]
+            default: GENERAL
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 业务消息和可见公告未读数
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserUnreadCountResponse"
+
+  /messages/{itemType}/{itemNo}/read:
+    post:
+      operationId: markUserMessageRead
+      summary: 标记当前用户消息或可见公告已读（需登录）
+      parameters:
+        - name: itemType
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [BUSINESS, ANNOUNCEMENT]
+        - name: itemNo
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: scene
+          in: query
+          schema:
+            type: string
+            enum: [GENERAL, AUTOMOBILE]
+            default: GENERAL
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 已读结果；重复标记幂等，跨用户或不可见公告返回 404
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadResultResponse"
+
+  /shares:
+    post:
+      operationId: createShareLink
+      summary: 为当前公开目标创建唯一分享码（需登录）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShareCreateRequest"
+      responses:
+        "200":
+          description: 已确认的 PRODUCT 分享目标生成唯一分享码；草稿或下架商品不可分享
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharePublicViewResponse"
+
+  /shares/{shareCode}:
+    get:
+      operationId: resolveShareLink
+      summary: 解析有效分享码对应目标（公开）
+      parameters:
+        - name: shareCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 返回当前仍公开的目标；已停用分享码返回 409，不可见目标返回 404
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharePublicViewResponse"
+
+  /shares/{shareCode}/visits:
+    post:
+      operationId: recordShareVisit
+      summary: 追加分享访问事实（公开，可选登录）
+      parameters:
+        - name: shareCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 仅追加访问记录，不创建订单、订单归因或成交结论
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareVisitResponse"
+
+  /shares/{shareCode}/disable:
+    post:
+      operationId: disableShareLink
+      summary: 停用本人创建的分享链接（需登录）
+      parameters:
+        - name: shareCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 仅分享人可停用；重复停用保持幂等，历史访问和归因不删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareStatusResponse"
+
+  /admin/shares:
+    get:
+      operationId: listAdminShares
+      summary: 按目标和村庄数据范围查询分享来源（需 share:read）
+      parameters:
+        - name: targetType
+          in: query
+          schema:
+            type: string
+            enum: [PRODUCT]
+        - name: targetId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, DISABLED]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 访问次数和订单归因次数分列；村级账号只能查看授权村庄
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSharePageResponse"
+
+  /admin/shares/{shareCode}:
+    get:
+      operationId: getAdminShareDetail
+      summary: 查看分享来源、最近访问和订单归因记录（需 share:read）
+      parameters:
+        - name: shareCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 最近 100 条访问事实与 100 条真实订单归因；访问不等于成交
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminShareDetailResponse"
+
+  /admin/analytics/definitions:
+    get:
+      operationId: listAnalyticsMetricDefinitions
+      summary: 查询当前角色可读的版本化指标口径
+      parameters:
+        - name: domain
+          in: query
+          schema:
+            type: string
+            enum: [ORDER, PAYMENT, LOGISTICS, AUTOMOBILE, MESSAGE, SHARE]
+      responses:
+        "200":
+          description: 返回当前 CORE_FACT_V1 来源事实指标；广汽、村级和平台指标按权限过滤
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsMetricDefinitionListResponse"
+
+  /admin/analytics/projection-rows:
+    get:
+      operationId: listAnalyticsProjectionRows
+      summary: 查询 MySQL 日统计投影明细
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: toDateExclusive
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: domain
+          in: query
+          schema:
+            type: string
+            enum: [ORDER, PAYMENT, LOGISTICS, AUTOMOBILE, MESSAGE, SHARE]
+        - name: metricCode
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 100
+      responses:
+        "200":
+          description: 只读投影日明细；不扫描或替代来源业务实体授权
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsProjectionRowPageResponse"
+
+  /admin/analytics/projection-summary:
+    get:
+      operationId: summarizeAnalyticsProjection
+      summary: 按指标和范围汇总统计投影
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: toDateExclusive
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: domain
+          in: query
+          schema:
+            type: string
+            enum: [ORDER, PAYMENT, LOGISTICS, AUTOMOBILE, MESSAGE, SHARE]
+        - name: metricCode
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - name: villageId
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 平台/村庄/广汽范围按权限过滤；平台指标仅平台数据范围可见
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsProjectionSummaryResponse"
+
+  /admin/analytics/rebuild:
+    post:
+      operationId: rebuildAnalyticsProjection
+      summary: 从来源事实重建指定 UTC 日期范围投影（需 analytics:rebuild）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalyticsRebuildRequest"
+      responses:
+        "200":
+          description: 仅平台受权账号可执行；按口径版本加锁后重建，源业务表只读，写审计记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsRebuildResponse"
+
+  /admin/announcements:
+    get:
+      operationId: listAdminAnnouncements
+      summary: 查询当前角色可管理公告（需 announcement:read）
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, PUBLISHED, OFF_SHELF]
+        - name: publisherType
+          in: query
+          schema:
+            type: string
+            enum: [PLATFORM, VILLAGE, AUTOMOBILE]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 平台监督可读全部；村级和广汽只读各自发布范围
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnnouncementPageResponse"
+    post:
+      operationId: createAnnouncement
+      summary: 新建公告草稿
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnouncementRequest"
+      responses:
+        "200":
+          description: 草稿；发布主体和目标范围必须符合当前角色与授权
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnnouncementResponse"
+
+  /admin/announcements/{announcementNo}:
+    get:
+      operationId: getAdminAnnouncement
+      summary: 查看当前角色可见公告详情（需 announcement:read）
+      parameters:
+        - name: announcementNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 公告详情与管理状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnnouncementResponse"
+    put:
+      operationId: updateAnnouncementDraft
+      summary: 修改公告草稿（需对应发布主体权限）
+      parameters:
+        - name: announcementNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnouncementRequest"
+      responses:
+        "200":
+          description: 只有 DRAFT 可修改；发布主体不可变化
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnnouncementResponse"
+
+  /admin/announcements/{announcementNo}/publish:
+    post:
+      operationId: publishAnnouncement
+      summary: 发布公告草稿（需对应发布主体权限）
+      parameters:
+        - name: announcementNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 发布后内容不可修改
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnnouncementResponse"
+
+  /admin/announcements/{announcementNo}/off-shelf:
+    post:
+      operationId: offShelfAnnouncement
+      summary: 下架公告并保留记录（需发布权限或平台监督）
+      parameters:
+        - name: announcementNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnouncementOffShelfRequest"
+      responses:
+        "200":
+          description: 下架记录；不删除公告
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnnouncementResponse"
+
+  /admin/messages/deliveries:
+    get:
+      operationId: listSubscriptionMessageDeliveries
+      summary: 查询订阅消息投递与失败记录（需 message:admin:read）
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, RETRY_WAIT, SENT, FAILED]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: 投递状态、尝试次数、模板和错误摘要
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionDeliveryPageResponse"
+
+  /admin/messages/deliveries/{deliveryNo}/retry:
+    post:
+      operationId: retrySubscriptionMessageDelivery
+      summary: 人工重试失败订阅投递（需 message:admin:delivery:retry）
+      parameters:
+        - name: deliveryNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 仅 FAILED 可人工重试；创建新租约任务并保留原尝试次数
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionDeliveryResponse"
+
+  /admin/messages/channel-status:
+    get:
+      operationId: getSubscriptionMessageChannelStatus
+      summary: 查询订阅消息渠道状态（需 message:admin:read）
+      responses:
+        "200":
+          description: 默认 disabled；sandbox 仅测试，productionEnabled 固定 false
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionChannelStatusResponse"
+
+  /government/columns:
+    get:
+      operationId: listPublicGovernmentColumns
+      summary: 查询已启用的政务栏目（公开）
+      responses:
+        "200":
+          description: 按配置排序返回；只包含公开信息和外部入口，不提供在线办理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernmentPublicColumnListResponse"
+
+  /government/columns/{columnNo}:
+    get:
+      operationId: getPublicGovernmentColumn
+      summary: 查询已启用的政务栏目详情（公开）
+      parameters:
+        - name: columnNo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 来源、责任主体和公开信息或外部跳转提示；handlingAvailable 固定 false
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernmentPublicColumnResponse"
+
+  /admin/government/columns:
+    get:
+      operationId: listAdminGovernmentColumns
+      summary: 查询全部政务栏目配置（需 government:read）
+      responses:
+        "200":
+          description: 包含启用和停用栏目
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernmentAdminColumnListResponse"
+    post:
+      operationId: createGovernmentColumn
+      summary: 新建政务栏目（需 government:manage）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GovernmentColumnRequest"
+      responses:
+        "200":
+          description: 新建栏目；默认建议为 DISABLED，启用后公开可见
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernmentAdminColumnResponse"
+
+  /admin/government/columns/{columnNo}:
+    put:
+      operationId: updateGovernmentColumn
+      summary: 更新政务栏目配置（需 government:manage）
+      parameters:
+        - name: columnNo
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GovernmentColumnRequest"
+      responses:
+        "200":
+          description: 更新结果；栏目编号不可修改，不提供删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernmentAdminColumnResponse"
+
 components:
   parameters:
     ProductId:
@@ -3479,6 +5482,10 @@ components:
           type: [string, "null"]
         remark:
           type: [string, "null"]
+        shareCode:
+          type: [string, "null"]
+          maxLength: 64
+          description: 可选分享码；仅真实订单创建事务内写入唯一订单归因，重复订单不覆盖来源
     FreightQuoteRequest:
       type: object
       required: [villageId]
@@ -6659,6 +8666,2225 @@ components:
           type: string
           minLength: 1
           maxLength: 500
+    AutomobileBrandView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        brandNo:
+          type: string
+        brandName:
+          type: string
+        brandGroup:
+          type: string
+          enum: [GAC]
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    AutomobileBrandRequest:
+      type: object
+      required: [brandName]
+      properties:
+        brandName:
+          type: string
+          maxLength: 100
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    AutomobileBrandResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileBrandView"
+    AutomobileBrandListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/AutomobileBrandView"
+    AutomobileCategoryListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: string
+    AutomobileModelImageView:
+      type: object
+      properties:
+        fileNo:
+          type: string
+        url:
+          type: [string, "null"]
+          format: uri
+        sortOrder:
+          type: integer
+    AutomobileColorView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        colorName:
+          type: string
+        colorHex:
+          type: [string, "null"]
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    AutomobileVersionView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        versionName:
+          type: string
+        versionYear:
+          type: [integer, "null"]
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    AutomobilePriceView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        priceType:
+          type: string
+          enum: [GUIDE_PRICE, DEALER_QUOTE]
+        amount:
+          type: number
+        sourceName:
+          type: string
+        sourceReference:
+          type: [string, "null"]
+        quotedAt:
+          type: string
+          format: date-time
+    AutomobileModelSummary:
+      type: object
+      properties:
+        modelNo:
+          type: string
+        modelId:
+          type: integer
+          format: int64
+        brandId:
+          type: integer
+          format: int64
+        brandNo:
+          type: string
+        brandName:
+          type: string
+        categoryCode:
+          type: string
+        modelName:
+          type: string
+        summary:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [DRAFT, ON_SHELF, OFF_SHELF]
+        sortOrder:
+          type: integer
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileModelImageView"
+        colors:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileColorView"
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileVersionView"
+        latestPrices:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobilePriceView"
+    AutomobileModelDetail:
+      allOf:
+        - $ref: "#/components/schemas/AutomobileModelSummary"
+        - type: object
+          properties:
+            description:
+              type: [string, "null"]
+            parametersJson:
+              type: [string, "null"]
+            priceHistory:
+              type: array
+              items:
+                $ref: "#/components/schemas/AutomobilePriceView"
+            publishedAt:
+              type: [string, "null"]
+              format: date-time
+            offShelfAt:
+              type: [string, "null"]
+              format: date-time
+            createdAt:
+              type: [string, "null"]
+              format: date-time
+            updatedAt:
+              type: [string, "null"]
+              format: date-time
+    AutomobileModelPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileModelSummary"
+    AutomobileModelPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileModelPage"
+    AutomobileModelDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileModelDetail"
+    AutomobileModelRequest:
+      type: object
+      required: [brandId, categoryCode, modelName]
+      properties:
+        brandId:
+          type: integer
+          format: int64
+        categoryCode:
+          type: string
+          maxLength: 32
+        modelName:
+          type: string
+          maxLength: 200
+        summary:
+          type: [string, "null"]
+          maxLength: 500
+        description:
+          type: [string, "null"]
+          maxLength: 20000
+        parametersJson:
+          type: [string, "null"]
+          description: 可选的车型参数 JSON 对象或数组文本
+        sortOrder:
+          type: integer
+    AutomobileMediaRequest:
+      type: object
+      properties:
+        fileNos:
+          type: array
+          items:
+            type: string
+    AutomobileMediaResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/AutomobileModelImageView"
+    AutomobileColorRequest:
+      type: object
+      required: [colorName]
+      properties:
+        colorName:
+          type: string
+          maxLength: 100
+        colorHex:
+          type: [string, "null"]
+          description: 可选颜色值，格式为 #RGB 或 #RRGGBB
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    AutomobileColorResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileColorView"
+    AutomobileVersionRequest:
+      type: object
+      required: [versionName]
+      properties:
+        versionName:
+          type: string
+          maxLength: 150
+        versionYear:
+          type: [integer, "null"]
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    AutomobileVersionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileVersionView"
+    AutomobilePriceRequest:
+      type: object
+      required: [priceType, amount, sourceName, quotedAt]
+      properties:
+        priceType:
+          type: string
+          enum: [GUIDE_PRICE, DEALER_QUOTE]
+        amount:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        sourceName:
+          type: string
+          maxLength: 200
+        sourceReference:
+          type: [string, "null"]
+          maxLength: 500
+        quotedAt:
+          type: string
+          format: date-time
+    AutomobilePriceResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobilePriceView"
+    AutomobilePriceListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/AutomobilePriceView"
+    AutomobileConsultationRequest:
+      type: object
+      required: [contactName, contactMobile, content]
+      properties:
+        modelId:
+          type: [integer, "null"]
+          format: int64
+        contactName:
+          type: string
+          maxLength: 100
+        contactMobile:
+          type: string
+          pattern: "^1[3-9]\\d{9}$"
+        content:
+          type: string
+          maxLength: 2000
+    AutomobileConsultationCreatedView:
+      type: object
+      properties:
+        consultationNo:
+          type: string
+        leadNo:
+          type: string
+        modelId:
+          type: [integer, "null"]
+          format: int64
+        brandName:
+          type: [string, "null"]
+        modelName:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+    AutomobileConsultationCreatedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileConsultationCreatedView"
+    AutomobileTestDriveRequest:
+      type: object
+      required: [modelId, contactName, contactMobile, preferredTimeSlot]
+      properties:
+        modelId:
+          type: integer
+          format: int64
+        contactName:
+          type: string
+          maxLength: 100
+        contactMobile:
+          type: string
+          pattern: "^1[3-9]\\d{9}$"
+        preferredTimeSlot:
+          type: string
+          maxLength: 200
+          description: 用户填写的意向时间段，不是已确认时段
+        note:
+          type: [string, "null"]
+          maxLength: 500
+    AutomobileTestDriveCreatedView:
+      type: object
+      properties:
+        testDriveNo:
+          type: string
+        leadNo:
+          type: string
+        modelId:
+          type: integer
+          format: int64
+        brandName:
+          type: string
+        modelName:
+          type: string
+        preferredTimeSlot:
+          type: string
+        status:
+          type: string
+          enum: [REQUESTED]
+        createdAt:
+          type: string
+          format: date-time
+    AutomobileTestDriveCreatedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileTestDriveCreatedView"
+    AutomobileLeadSummary:
+      type: object
+      properties:
+        leadNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        contactName:
+          type: string
+        mobileLast4:
+          type: string
+        assignedUserId:
+          type: [integer, "null"]
+          format: int64
+        assignmentStatus:
+          type: string
+          enum: [UNASSIGNED, ASSIGNED]
+        assignedAt:
+          type: [string, "null"]
+          format: date-time
+        lastFollowUpAt:
+          type: [string, "null"]
+          format: date-time
+        consultationCount:
+          type: integer
+        testDriveCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AutomobileLeadSummaryResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileLeadSummary"
+    AutomobileLeadPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileLeadSummary"
+    AutomobileLeadPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileLeadPage"
+    AutomobileConsultationAdminView:
+      type: object
+      properties:
+        consultationNo:
+          type: string
+        leadNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        modelId:
+          type: [integer, "null"]
+          format: int64
+        brandName:
+          type: [string, "null"]
+        modelName:
+          type: [string, "null"]
+        contactName:
+          type: string
+        contactMobile:
+          type: string
+          description: 仅受权广汽管理员可见，不写入日志
+        mobileLast4:
+          type: string
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    AutomobileConsultationPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileConsultationAdminView"
+    AutomobileConsultationPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileConsultationPage"
+    AutomobileTestDriveAdminView:
+      type: object
+      properties:
+        testDriveNo:
+          type: string
+        leadNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        modelId:
+          type: integer
+          format: int64
+        brandName:
+          type: string
+        modelName:
+          type: string
+        contactName:
+          type: string
+        contactMobile:
+          type: string
+          description: 仅受权广汽管理员可见，不写入日志
+        mobileLast4:
+          type: string
+        preferredTimeSlot:
+          type: string
+        note:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [REQUESTED]
+        createdAt:
+          type: string
+          format: date-time
+    AutomobileTestDrivePage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileTestDriveAdminView"
+    AutomobileTestDrivePageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileTestDrivePage"
+    AutomobileLeadAssignRequest:
+      type: object
+      required: [assignedUserId, reason]
+      properties:
+        assignedUserId:
+          type: integer
+          format: int64
+          minimum: 1
+        reason:
+          type: string
+          maxLength: 500
+    AutomobileFollowUpRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          maxLength: 1000
+        nextFollowUpAt:
+          type: [string, "null"]
+          format: date-time
+    AutomobileFollowUpView:
+      type: object
+      properties:
+        followUpNo:
+          type: string
+        operatorUserId:
+          type: integer
+          format: int64
+        content:
+          type: string
+        nextFollowUpAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: [string, "null"]
+          format: date-time
+    AutomobileFollowUpResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileFollowUpView"
+    AutomobileLeadDetail:
+      type: object
+      properties:
+        leadNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        contactName:
+          type: string
+        contactMobile:
+          type: string
+          description: 仅受权广汽管理员可见，不写入日志
+        mobileLast4:
+          type: string
+        assignedUserId:
+          type: [integer, "null"]
+          format: int64
+        assignedBy:
+          type: [integer, "null"]
+          format: int64
+        assignedAt:
+          type: [string, "null"]
+          format: date-time
+        lastFollowUpAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        consultationCount:
+          type: integer
+        testDriveCount:
+          type: integer
+        consultations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileConsultationAdminView"
+        testDrives:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileTestDriveAdminView"
+        followUps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileFollowUpView"
+    AutomobileLeadDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileLeadDetail"
+    AutomobileReminderConfigRequest:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+        unfollowedHours:
+          type: [integer, "null"]
+          minimum: 1
+    AutomobileReminderConfigView:
+      type: object
+      properties:
+        configCode:
+          type: string
+        enabled:
+          type: boolean
+        unfollowedHours:
+          type: [integer, "null"]
+        automaticDispatch:
+          type: boolean
+          description: 当前固定为 false，P5-002 不执行自动提醒任务
+        updatedBy:
+          type: [integer, "null"]
+          format: int64
+        updatedAt:
+          type: [string, "null"]
+          format: date-time
+    AutomobileReminderConfigResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileReminderConfigView"
+    AutomobileCampaignRequest:
+      type: object
+      required: [title, ruleJson]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        summary:
+          type: [string, "null"]
+          maxLength: 500
+        modelId:
+          type: [integer, "null"]
+          format: int64
+        ruleJson:
+          type: string
+          maxLength: 65536
+          description: 活动规则 JSON 对象；系统只保存版本，不解释资格、名额、积分或审批规则
+        registrationEnabled:
+          type: boolean
+          default: false
+    AutomobileCampaignView:
+      type: object
+      properties:
+        campaignNo:
+          type: string
+        title:
+          type: string
+        summary:
+          type: [string, "null"]
+        modelId:
+          type: [integer, "null"]
+          format: int64
+        modelName:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, OFF_SHELF]
+        currentVersionNo:
+          type: integer
+        ruleJson:
+          type: string
+        registrationEnabled:
+          type: boolean
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+        offShelfAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AutomobileCampaignResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileCampaignView"
+    AutomobileCampaignPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileCampaignView"
+    AutomobileCampaignPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileCampaignPage"
+    AutomobileCampaignRegistrationRequest:
+      type: object
+      required: [contactName, contactMobile]
+      properties:
+        contactName:
+          type: string
+          maxLength: 100
+        contactMobile:
+          type: string
+          pattern: "^1[3-9]\\d{9}$"
+        registrationData:
+          type: [object, "null"]
+          additionalProperties: true
+          description: 与活动规则版本一起保存的原始报名数据；当前不自动判定资格
+    AutomobileCampaignRegistrationCreatedView:
+      type: object
+      properties:
+        registrationNo:
+          type: string
+        campaignNo:
+          type: string
+        campaignVersionNo:
+          type: integer
+        status:
+          type: string
+          enum: [SUBMITTED]
+        createdAt:
+          type: string
+          format: date-time
+    AutomobileCampaignRegistrationCreatedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileCampaignRegistrationCreatedView"
+    AutomobileCampaignRegistrationView:
+      type: object
+      properties:
+        registrationNo:
+          type: string
+        campaignNo:
+          type: string
+        campaignVersionNo:
+          type: integer
+        userId:
+          type: integer
+          format: int64
+        modelId:
+          type: [integer, "null"]
+          format: int64
+        campaignTitle:
+          type: string
+        modelName:
+          type: [string, "null"]
+        contactName:
+          type: string
+        contactMobile:
+          type: string
+          description: 仅受权广汽管理员可见，不写入日志
+        mobileLast4:
+          type: string
+        ruleSnapshotJson:
+          type: string
+        registrationDataJson:
+          type: string
+        status:
+          type: string
+          enum: [SUBMITTED]
+        createdAt:
+          type: string
+          format: date-time
+    AutomobileCampaignRegistrationPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileCampaignRegistrationView"
+    AutomobileCampaignRegistrationPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileCampaignRegistrationPage"
+    AutomobileConversionTotals:
+      type: object
+      properties:
+        browseCount:
+          type: integer
+          format: int64
+        consultationCount:
+          type: integer
+          format: int64
+        testDriveRequestCount:
+          type: integer
+          format: int64
+        browseToConsultationRate:
+          type: [number, "null"]
+        browseToTestDriveRate:
+          type: [number, "null"]
+        consultationToTestDriveRate:
+          type: [number, "null"]
+    AutomobileConversionItem:
+      allOf:
+        - type: object
+          properties:
+            modelId:
+              type: integer
+              format: int64
+            modelNo:
+              type: string
+            modelName:
+              type: string
+        - $ref: "#/components/schemas/AutomobileConversionTotals"
+    AutomobileMetricDefinition:
+      type: object
+      properties:
+        metricCode:
+          type: string
+        definition:
+          type: string
+        sourceTable:
+          type: string
+    AutomobileConversionReport:
+      type: object
+      properties:
+        metricVersion:
+          type: string
+        fromInclusive:
+          type: string
+          format: date-time
+        toExclusive:
+          type: string
+          format: date-time
+        modelId:
+          type: [integer, "null"]
+          format: int64
+        totals:
+          $ref: "#/components/schemas/AutomobileConversionTotals"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileConversionItem"
+        generatedAt:
+          type: string
+          format: date-time
+        definitions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomobileMetricDefinition"
+        sourceTables:
+          type: array
+          items:
+            type: string
+    AutomobileConversionReportResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AutomobileConversionReport"
+    TourismCategoryRequest:
+      type: object
+      required: [categoryCode, categoryName]
+      properties:
+        categoryCode:
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]{1,31}$"
+        categoryName:
+          type: string
+          maxLength: 100
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    TourismCategoryUpdateRequest:
+      type: object
+      required: [categoryName]
+      properties:
+        categoryName:
+          type: string
+          maxLength: 100
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    TourismCategoryView:
+      type: object
+      properties:
+        categoryId:
+          type: integer
+          format: int64
+        categoryCode:
+          type: string
+        categoryName:
+          type: string
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+    TourismCategoryResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TourismCategoryView"
+    TourismCategoryListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/TourismCategoryView"
+    TourismContentRequest:
+      type: object
+      required: [scopeType, categoryId, title, bodyText, sourceName]
+      properties:
+        scopeType:
+          type: string
+          enum: [PUBLIC, VILLAGE]
+        villageId:
+          type: [integer, "null"]
+          format: int64
+          description: PUBLIC 必须为空；VILLAGE 必填且写操作校验当前有效负责人授权
+        categoryId:
+          type: integer
+          format: int64
+        title:
+          type: string
+          maxLength: 200
+        summary:
+          type: [string, "null"]
+          maxLength: 1000
+        bodyText:
+          type: string
+          maxLength: 100000
+        coverFileNo:
+          type: [string, "null"]
+          maxLength: 64
+          description: 当前操作者本人上传且检查通过的可公开图片
+        sourceName:
+          type: string
+          maxLength: 200
+          description: 每条内容版本必填；公开可访问不等同于允许采集或转载
+        sourceReference:
+          type: [string, "null"]
+          maxLength: 500
+        sourcePublishedAt:
+          type: [string, "null"]
+          format: date-time
+        validFrom:
+          type: [string, "null"]
+          format: date-time
+        validUntil:
+          type: [string, "null"]
+          format: date-time
+          description: 公开查询在有效期结束后自动隐藏；不删除内容或版本历史
+    TourismContentSummaryView:
+      type: object
+      properties:
+        contentNo:
+          type: string
+        scopeType:
+          type: string
+          enum: [PUBLIC, VILLAGE]
+        villageId:
+          type: [integer, "null"]
+          format: int64
+        villageName:
+          type: [string, "null"]
+        categoryCode:
+          type: string
+        categoryName:
+          type: string
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, OFF_SHELF]
+        revisionNo:
+          type: [integer, "null"]
+        title:
+          type: [string, "null"]
+        reviewStatus:
+          type: [string, "null"]
+          enum: [DRAFT, PENDING_REVIEW, APPROVED, REJECTED, PUBLISHED, SUPERSEDED, null]
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+        offShelfAt:
+          type: [string, "null"]
+          format: date-time
+        offShelfSource:
+          type: [string, "null"]
+          enum: [PLATFORM, VILLAGE, null]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TourismRevisionView:
+      type: object
+      properties:
+        revisionId:
+          type: integer
+          format: int64
+        revisionNo:
+          type: integer
+        title:
+          type: string
+        summary:
+          type: [string, "null"]
+        bodyText:
+          type: string
+        coverFileNo:
+          type: [string, "null"]
+        sourceName:
+          type: string
+        sourceReference:
+          type: [string, "null"]
+        sourcePublishedAt:
+          type: [string, "null"]
+          format: date-time
+        validFrom:
+          type: [string, "null"]
+          format: date-time
+        validUntil:
+          type: [string, "null"]
+          format: date-time
+        reviewStatus:
+          type: string
+          enum: [DRAFT, PENDING_REVIEW, APPROVED, REJECTED, PUBLISHED, SUPERSEDED]
+        reviewedBy:
+          type: [integer, "null"]
+          format: int64
+        reviewedAt:
+          type: [string, "null"]
+          format: date-time
+        reviewReason:
+          type: [string, "null"]
+        createdBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+    TourismReviewView:
+      type: object
+      properties:
+        reviewNo:
+          type: string
+        revisionId:
+          type: integer
+          format: int64
+        actionCode:
+          type: string
+          enum: [SUBMIT_REVIEW, APPROVE, REJECT, PUBLISH, PLATFORM_OFF_SHELF, VILLAGE_OFF_SHELF]
+        operatorUserId:
+          type: integer
+          format: int64
+        reason:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+    TourismAdminContentDetail:
+      type: object
+      properties:
+        summary:
+          $ref: "#/components/schemas/TourismContentSummaryView"
+        currentRevisionId:
+          type: [integer, "null"]
+          format: int64
+        publishedRevisionId:
+          type: [integer, "null"]
+          format: int64
+        currentRevision:
+          oneOf:
+            - $ref: "#/components/schemas/TourismRevisionView"
+            - type: "null"
+        publishedRevision:
+          oneOf:
+            - $ref: "#/components/schemas/TourismRevisionView"
+            - type: "null"
+        revisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/TourismRevisionView"
+        reviews:
+          type: array
+          items:
+            $ref: "#/components/schemas/TourismReviewView"
+    TourismAdminContentDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TourismAdminContentDetail"
+    TourismContentSummaryPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TourismContentSummaryView"
+    TourismContentSummaryPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TourismContentSummaryPage"
+    TourismPublicContentSummary:
+      type: object
+      properties:
+        contentNo:
+          type: string
+        scopeType:
+          type: string
+          enum: [PUBLIC, VILLAGE]
+        villageId:
+          type: [integer, "null"]
+          format: int64
+        villageName:
+          type: [string, "null"]
+        categoryCode:
+          type: string
+        categoryName:
+          type: string
+        revisionNo:
+          type: integer
+        title:
+          type: string
+        summary:
+          type: [string, "null"]
+        coverImageUrl:
+          type: [string, "null"]
+          format: uri
+        sourceName:
+          type: string
+        validFrom:
+          type: [string, "null"]
+          format: date-time
+        validUntil:
+          type: [string, "null"]
+          format: date-time
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+    TourismPublicContentPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TourismPublicContentSummary"
+    TourismPublicContentPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TourismPublicContentPage"
+    TourismPublicContentDetail:
+      type: object
+      properties:
+        contentNo:
+          type: string
+        scopeType:
+          type: string
+          enum: [PUBLIC, VILLAGE]
+        villageId:
+          type: [integer, "null"]
+          format: int64
+        villageName:
+          type: [string, "null"]
+        categoryCode:
+          type: string
+        categoryName:
+          type: string
+        revisionNo:
+          type: integer
+        title:
+          type: string
+        summary:
+          type: [string, "null"]
+        bodyText:
+          type: string
+        coverImageUrl:
+          type: [string, "null"]
+          format: uri
+        sourceName:
+          type: string
+        sourceReference:
+          type: [string, "null"]
+        sourcePublishedAt:
+          type: [string, "null"]
+          format: date-time
+        validFrom:
+          type: [string, "null"]
+          format: date-time
+        validUntil:
+          type: [string, "null"]
+          format: date-time
+        publishedAt:
+          type: [string, "null"]
+          format: date-time
+    TourismPublicContentDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TourismPublicContentDetail"
+    TourismReviewRequest:
+      type: object
+      required: [approved]
+      properties:
+        approved:
+          type: boolean
+        reason:
+          type: [string, "null"]
+          maxLength: 500
+          description: 驳回或下架时必须填写原因
+    TourismOffShelfRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+    GovernmentColumnRequest:
+      type: object
+      required: [title, accessType, sourceName, responsibleSubject]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        summary:
+          type: [string, "null"]
+          maxLength: 1000
+        accessType:
+          type: string
+          enum: [INFORMATION, EXTERNAL_REDIRECT]
+          description: INFORMATION 仅展示公开信息；EXTERNAL_REDIRECT 仅提供外部入口提示
+        information:
+          type: [string, "null"]
+          maxLength: 100000
+          description: 信息展示栏目必填；外部跳转栏目不得填写
+        externalUrl:
+          type: [string, "null"]
+          maxLength: 1000
+          description: 外部跳转栏目必填，只接受不含用户信息的 http/https 绝对地址
+        jumpNotice:
+          type: [string, "null"]
+          maxLength: 1000
+          description: 外部跳转栏目必填，公开前明确展示
+        sourceName:
+          type: string
+          maxLength: 200
+        responsibleSubject:
+          type: string
+          maxLength: 200
+        status:
+          type: string
+          enum: [ENABLED, DISABLED]
+          default: DISABLED
+        sortOrder:
+          type: integer
+    GovernmentPublicColumnView:
+      type: object
+      properties:
+        columnNo:
+          type: string
+        title:
+          type: string
+        summary:
+          type: [string, "null"]
+        accessType:
+          type: string
+          enum: [INFORMATION, EXTERNAL_REDIRECT]
+        information:
+          type: [string, "null"]
+        externalUrl:
+          type: [string, "null"]
+          format: uri
+        jumpNotice:
+          type: [string, "null"]
+        sourceName:
+          type: string
+        responsibleSubject:
+          type: string
+        sortOrder:
+          type: integer
+        handlingAvailable:
+          type: boolean
+          const: false
+          description: V1.0 不提供平台内政务在线办理
+    GovernmentPublicColumnResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/GovernmentPublicColumnView"
+    GovernmentPublicColumnListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/GovernmentPublicColumnView"
+    GovernmentAdminColumnView:
+      allOf:
+        - $ref: "#/components/schemas/GovernmentPublicColumnView"
+        - type: object
+          properties:
+            status:
+              type: string
+              enum: [ENABLED, DISABLED]
+            createdBy:
+              type: integer
+              format: int64
+            updatedBy:
+              type: integer
+              format: int64
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    GovernmentAdminColumnResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/GovernmentAdminColumnView"
+    GovernmentAdminColumnListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/GovernmentAdminColumnView"
+    AnnouncementRequest:
+      type: object
+      required: [title, content, publisherType, targetScope]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        summary:
+          type: [string, "null"]
+          maxLength: 1000
+        content:
+          type: string
+          maxLength: 100000
+        publisherType:
+          type: string
+          enum: [PLATFORM, VILLAGE, AUTOMOBILE]
+        targetScope:
+          type: string
+          enum: [PLATFORM, VILLAGE, AUTOMOBILE]
+        targetVillageId:
+          type: [integer, "null"]
+          format: int64
+          description: targetScope=VILLAGE 时必填；村级发布只能选择当前有效负责人授权村庄
+    AnnouncementOffShelfRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+    PublicAnnouncementView:
+      type: object
+      properties:
+        announcementNo:
+          type: string
+        title:
+          type: string
+        summary:
+          type: [string, "null"]
+        content:
+          type: string
+        publisherType:
+          type: string
+          enum: [PLATFORM, VILLAGE, AUTOMOBILE]
+        publisherName:
+          type: string
+        targetScope:
+          type: string
+          enum: [PLATFORM, VILLAGE, AUTOMOBILE]
+        targetVillageId:
+          type: [integer, "null"]
+          format: int64
+        targetVillageName:
+          type: [string, "null"]
+        publishedAt:
+          type: string
+          format: date-time
+    PublicAnnouncementResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PublicAnnouncementView"
+    AnnouncementPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicAnnouncementView"
+    AnnouncementPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AnnouncementPage"
+    AdminAnnouncementView:
+      allOf:
+        - $ref: "#/components/schemas/PublicAnnouncementView"
+        - type: object
+          properties:
+            status:
+              type: string
+              enum: [DRAFT, PUBLISHED, OFF_SHELF]
+            offShelfAt:
+              type: [string, "null"]
+              format: date-time
+            offShelfByUserId:
+              type: [integer, "null"]
+              format: int64
+            offShelfReason:
+              type: [string, "null"]
+            createdBy:
+              type: integer
+              format: int64
+            updatedBy:
+              type: integer
+              format: int64
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    AdminAnnouncementResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AdminAnnouncementView"
+    AdminAnnouncementPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminAnnouncementView"
+    AdminAnnouncementPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AdminAnnouncementPage"
+    ShareCreateRequest:
+      type: object
+      required: [targetType, targetId, source]
+      properties:
+        targetType:
+          type: string
+          enum: [PRODUCT]
+        targetId:
+          type: integer
+          format: int64
+        source:
+          type: string
+          maxLength: 100
+          description: 分享来源标记，按输入原文记录，不预设未确认渠道枚举
+    SharePublicView:
+      type: object
+      properties:
+        shareCode:
+          type: string
+        targetType:
+          type: string
+          enum: [PRODUCT]
+        targetId:
+          type: integer
+          format: int64
+        targetNo:
+          type: string
+        targetName:
+          type: string
+        villageId:
+          type: integer
+          format: int64
+        source:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+        createdAt:
+          type: string
+          format: date-time
+    SharePublicViewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SharePublicView"
+    ShareVisitResult:
+      type: object
+      properties:
+        visitNo:
+          type: string
+        shareCode:
+          type: string
+        visitorUserId:
+          type: [integer, "null"]
+          format: int64
+          description: 匿名访问为空；登录访问保存当前用户编号
+        visitedAt:
+          type: string
+          format: date-time
+    ShareVisitResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ShareVisitResult"
+    ShareStatusView:
+      type: object
+      properties:
+        shareCode:
+          type: string
+        status:
+          type: string
+          enum: [DISABLED]
+        disabledAt:
+          type: [string, "null"]
+          format: date-time
+    ShareStatusResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ShareStatusView"
+    AdminShareView:
+      type: object
+      properties:
+        shareCode:
+          type: string
+        sharerUserId:
+          type: integer
+          format: int64
+        targetType:
+          type: string
+          enum: [PRODUCT]
+        targetId:
+          type: integer
+          format: int64
+        targetNo:
+          type: string
+        targetName:
+          type: string
+        villageId:
+          type: integer
+          format: int64
+        source:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+        disabledAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        visitCount:
+          type: integer
+          format: int64
+        attributionCount:
+          type: integer
+          format: int64
+    AdminShareVisitView:
+      type: object
+      properties:
+        visitNo:
+          type: string
+        visitorUserId:
+          type: [integer, "null"]
+          format: int64
+        visitedAt:
+          type: string
+          format: date-time
+    AdminShareAttributionView:
+      type: object
+      properties:
+        attributionNo:
+          type: string
+        orderNo:
+          type: string
+        orderUserId:
+          type: integer
+          format: int64
+        shareCode:
+          type: string
+        sharerUserId:
+          type: integer
+          format: int64
+        targetType:
+          type: string
+          enum: [PRODUCT]
+        targetId:
+          type: integer
+          format: int64
+        targetNo:
+          type: string
+        source:
+          type: string
+        attributedAt:
+          type: string
+          format: date-time
+    AdminShareDetailView:
+      type: object
+      properties:
+        share:
+          $ref: "#/components/schemas/AdminShareView"
+        visits:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminShareVisitView"
+        attributions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminShareAttributionView"
+    AdminSharePage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminShareView"
+    AdminSharePageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AdminSharePage"
+    AdminShareDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AdminShareDetailView"
+    AnalyticsMetricDefinitionView:
+      type: object
+      properties:
+        metricCode:
+          type: string
+        metricVersion:
+          type: string
+        metricName:
+          type: string
+        domainCode:
+          type: string
+          enum: [ORDER, PAYMENT, LOGISTICS, AUTOMOBILE, MESSAGE, SHARE]
+        scopeType:
+          type: string
+          enum: [VILLAGE, GAC, PLATFORM]
+        aggregationType:
+          type: string
+          enum: [COUNT, SUM]
+        requiredPermission:
+          type: string
+        unit:
+          type: string
+        sourceTables:
+          type: string
+        definitionText:
+          type: string
+    AnalyticsMetricDefinitionListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/AnalyticsMetricDefinitionView"
+    AnalyticsProjectionRowView:
+      type: object
+      properties:
+        metricCode:
+          type: string
+        metricName:
+          type: string
+        metricVersion:
+          type: string
+        domainCode:
+          type: string
+          enum: [ORDER, PAYMENT, LOGISTICS, AUTOMOBILE, MESSAGE, SHARE]
+        aggregationType:
+          type: string
+          enum: [COUNT, SUM]
+        unit:
+          type: string
+        sourceTables:
+          type: string
+        scopeType:
+          type: string
+          enum: [VILLAGE, GAC, PLATFORM]
+        scopeId:
+          type: integer
+          format: int64
+        businessDate:
+          type: string
+          format: date
+        metricValue:
+          type: number
+        sampleCount:
+          type: integer
+          format: int64
+        sourceMaxId:
+          type: [integer, "null"]
+          format: int64
+        sourceDigest:
+          type: string
+          minLength: 64
+          maxLength: 64
+        rebuiltAt:
+          type: string
+          format: date-time
+    AnalyticsProjectionRowPageView:
+      type: object
+      properties:
+        metricVersion:
+          type: string
+        fromDate:
+          type: string
+          format: date
+        toDateExclusive:
+          type: string
+          format: date
+        generatedAt:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalyticsProjectionRowView"
+    AnalyticsProjectionRowPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AnalyticsProjectionRowPageView"
+    AnalyticsProjectionSeriesView:
+      type: object
+      properties:
+        metricCode:
+          type: string
+        metricName:
+          type: string
+        metricVersion:
+          type: string
+        domainCode:
+          type: string
+          enum: [ORDER, PAYMENT, LOGISTICS, AUTOMOBILE, MESSAGE, SHARE]
+        aggregationType:
+          type: string
+          enum: [COUNT, SUM]
+        unit:
+          type: string
+        sourceTables:
+          type: string
+        scopeType:
+          type: string
+          enum: [VILLAGE, GAC, PLATFORM]
+        scopeId:
+          type: integer
+          format: int64
+        metricValue:
+          type: number
+        sampleCount:
+          type: integer
+          format: int64
+        dayCount:
+          type: integer
+          format: int64
+    AnalyticsProjectionSummaryPageView:
+      type: object
+      properties:
+        metricVersion:
+          type: string
+        fromDate:
+          type: string
+          format: date
+        toDateExclusive:
+          type: string
+          format: date
+        generatedAt:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalyticsProjectionSeriesView"
+    AnalyticsProjectionSummaryResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AnalyticsProjectionSummaryPageView"
+    AnalyticsRebuildRequest:
+      type: object
+      required: [fromDate, toDateExclusive]
+      properties:
+        fromDate:
+          type: string
+          format: date
+        toDateExclusive:
+          type: string
+          format: date
+          description: 不含该 UTC 日期
+    AnalyticsRebuildResultView:
+      type: object
+      properties:
+        metricVersion:
+          type: string
+        fromDate:
+          type: string
+          format: date
+        toDateExclusive:
+          type: string
+          format: date
+        rowsWritten:
+          type: integer
+        rebuiltAt:
+          type: string
+          format: date-time
+        sourceTables:
+          type: array
+          items:
+            type: string
+    AnalyticsRebuildResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AnalyticsRebuildResultView"
+    UserInboxItem:
+      type: object
+      properties:
+        itemType:
+          type: string
+          enum: [BUSINESS, ANNOUNCEMENT]
+        itemNo:
+          type: string
+        title:
+          type: string
+        content:
+          type: string
+        publisherName:
+          type: string
+        businessType:
+          type: string
+        businessNo:
+          type: string
+        linkPath:
+          type: [string, "null"]
+        readStatus:
+          type: string
+          enum: [UNREAD, READ]
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: [string, "null"]
+          format: date-time
+    UserInboxPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserInboxItem"
+    UserInboxPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/UserInboxPage"
+    UserUnreadCountView:
+      type: object
+      properties:
+        unreadCount:
+          type: integer
+          format: int64
+    UserUnreadCountResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/UserUnreadCountView"
+    ReadResult:
+      type: object
+      properties:
+        itemType:
+          type: string
+          enum: [BUSINESS, ANNOUNCEMENT]
+        itemNo:
+          type: string
+        readStatus:
+          type: string
+          enum: [READ]
+        readAt:
+          type: string
+          format: date-time
+    ReadResultResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ReadResult"
+    SubscriptionDeliveryView:
+      type: object
+      properties:
+        deliveryNo:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        messageTitle:
+          type: string
+        businessType:
+          type: string
+        businessNo:
+          type: string
+        channel:
+          type: string
+          enum: [WECHAT_SUBSCRIPTION]
+        templateCode:
+          type: string
+        pagePath:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [PENDING, RETRY_WAIT, SENT, FAILED]
+        attemptCount:
+          type: integer
+        maxAttempts:
+          type: integer
+        retrySequence:
+          type: integer
+        lastErrorCode:
+          type: [string, "null"]
+        lastError:
+          type: [string, "null"]
+        sentAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SubscriptionDeliveryResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SubscriptionDeliveryView"
+    SubscriptionDeliveryPage:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SubscriptionDeliveryView"
+    SubscriptionDeliveryPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SubscriptionDeliveryPage"
+    SubscriptionChannelStatusView:
+      type: object
+      properties:
+        channel:
+          type: string
+          enum: [WECHAT_SUBSCRIPTION]
+        provider:
+          type: string
+          enum: [disabled, sandbox]
+        productionEnabled:
+          type: boolean
+          const: false
+        status:
+          type: string
+          enum: [DISABLED, CONFIGURED_TEST_ONLY]
+        message:
+          type: string
+    SubscriptionChannelStatusResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiResponse"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SubscriptionChannelStatusView"
 
 
 

@@ -1,0 +1,162 @@
+.page {
+  min-height: 100vh;
+  padding: 28rpx 24rpx 48rpx;
+  box-sizing: border-box;
+  background: #f5f7fa;
+}
+
+.page-head {
+  margin-bottom: 22rpx;
+}
+
+.page-title {
+  color: #303133;
+  font-size: 38rpx;
+  font-weight: 600;
+}
+
+.page-note {
+  margin-top: 8rpx;
+  color: #909399;
+  font-size: 24rpx;
+}
+
+.search-bar,
+.picker-row {
+  display: flex;
+  gap: 14rpx;
+  margin-bottom: 18rpx;
+}
+
+.search-input,
+.picker-item {
+  flex: 1;
+  padding: 18rpx 20rpx;
+  border: 1rpx solid #dcdfe6;
+  border-radius: 14rpx;
+  background: #ffffff;
+  color: #303133;
+  font-size: 26rpx;
+}
+
+.picker-item {
+  min-width: 220rpx;
+  text-align: center;
+}
+
+.search-button {
+  flex: none;
+  margin: 0;
+}
+
+.section-title {
+  margin: 24rpx 0 14rpx;
+  color: #303133;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.state {
+  padding: 64rpx 24rpx;
+  border-radius: 16rpx;
+  background: #ffffff;
+  color: #909399;
+  text-align: center;
+}
+
+.error-state {
+  display: grid;
+  gap: 18rpx;
+}
+
+.error {
+  color: #f56c6c;
+}
+
+.campaign-card,
+.model-card {
+  margin-bottom: 18rpx;
+  border: 1rpx solid #e4e7ed;
+  border-radius: 16rpx;
+  background: #ffffff;
+}
+
+.campaign-card {
+  padding: 22rpx;
+}
+
+.campaign-title {
+  color: #303133;
+  font-size: 29rpx;
+  font-weight: 600;
+}
+
+.campaign-summary {
+  margin-top: 10rpx;
+  color: #606266;
+  font-size: 25rpx;
+  line-height: 1.55;
+}
+
+.campaign-meta {
+  margin-top: 12rpx;
+  color: #909399;
+  font-size: 23rpx;
+}
+
+.model-card {
+  display: flex;
+  overflow: hidden;
+}
+
+.model-image {
+  flex: none;
+  width: 230rpx;
+  height: 180rpx;
+  background: #edf0f5;
+}
+
+.model-image.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #909399;
+  font-size: 28rpx;
+}
+
+.model-info {
+  flex: 1;
+  min-width: 0;
+  padding: 20rpx;
+}
+
+.model-name {
+  color: #303133;
+  font-size: 29rpx;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.model-meta {
+  margin-top: 8rpx;
+  color: #909399;
+  font-size: 23rpx;
+  line-height: 1.5;
+}
+
+.model-price {
+  margin-top: 12rpx;
+  color: #c45656;
+  font-size: 24rpx;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.footer-note {
+  padding: 16rpx 8rpx 0;
+  color: #909399;
+  font-size: 22rpx;
+  line-height: 1.6;
+  text-align: center;
+}

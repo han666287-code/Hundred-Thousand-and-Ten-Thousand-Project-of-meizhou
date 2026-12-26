@@ -16,6 +16,8 @@ import com.yunshangdongshi.order.persistence.OrderMapper;
 import com.yunshangdongshi.organization.application.PermissionService;
 import com.yunshangdongshi.product.application.ProductService;
 import com.yunshangdongshi.product.domain.ProductRecord;
+import com.yunshangdongshi.system.application.ShareService;
+import com.yunshangdongshi.system.application.UserMessageService;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +41,8 @@ public class OrderService {
     private final OrderContactResolver contactResolver;
     private final PermissionService permissionService;
     private final TransactionRetryExecutor transactionRetryExecutor;
+    private final UserMessageService userMessageService;
+    private final ShareService shareService;
 
     public OrderService(
             OrderMapper orderMapper,
@@ -50,7 +54,9 @@ public class OrderService {
             CommissionPolicy commissionPolicy,
             OrderContactResolver contactResolver,
             PermissionService permissionService,
-            TransactionRetryExecutor transactionRetryExecutor
+            TransactionRetryExecutor transactionRetryExecutor,
+            UserMessageService userMessageService,
+            ShareService shareService
     ) {
         this.orderMapper = orderMapper;
         this.cancellationMapper = cancellationMapper;
@@ -62,6 +68,8 @@ public class OrderService {
         this.contactResolver = contactResolver;
         this.permissionService = permissionService;
         this.transactionRetryExecutor = transactionRetryExecutor;
+        this.userMessageService = userMessageService;
+        this.shareService = shareService;
     }
 
     public FreightQuoteView quoteFreight(
@@ -102,9 +110,35 @@ public class OrderService {
             OrderContact contact,
             String buyerRemark
     ) {
+        return create(
+                userId,
+                villageId,
+                idempotencyKey,
+                addressId,
+                contact,
+                buyerRemark,
+                null
+        );
+    }
+
+    public OrderRecord create(
+            long userId,
+            long villageId,
+            String idempotencyKey,
+            Long addressId,
+            OrderContact contact,
+            String buyerRemark,
+            String shareCode
+    ) {
         try {
             return transactionRetryExecutor.execute(() -> createInTransaction(
-                    userId, villageId, idempotencyKey, addressId, contact, buyerRemark
+                    userId,
+                    villageId,
+                    idempotencyKey,
+                    addressId,
+                    contact,
+                    buyerRemark,
+                    shareCode
             ));
         } catch (PessimisticLockingFailureException exception) {
             throw new BusinessException(ErrorCode.CONFLICT, "订单并发处理冲突，请稍后重试");
@@ -117,7 +151,8 @@ public class OrderService {
             String idempotencyKey,
             Long addressId,
             OrderContact contact,
-            String buyerRemark
+            String buyerRemark,
+            String shareCode
     ) {
         OrderRecord existing = orderMapper.selectByIdempotency(userId, idempotencyKey);
         if (existing != null) {
@@ -177,6 +212,33 @@ public class OrderService {
                 "CREATE", order.getOrderNo(), userId, null
         );
         cartService.clearSelected(userId, villageId);
+        shareService.attributeOrder(
+                new ShareService.OrderAttributionCommand(
+                        order.getOrderNo(),
+                        userId,
+                        villageId,
+                        shareCode,
+                        checkout.lines().stream()
+                                .map(line -> line.product().getId())
+                                .toList()
+                )
+        );
+        userMessageService.createBusinessMessage(
+                new UserMessageService.BusinessMessageCommand(
+                        userId,
+                        "ORDER",
+                        order.getOrderNo(),
+                        "订单已创建",
+                        "订单 " + order.getOrderNo()
+                                + " 已创建，应付金额 "
+                                + order.getPayAmount().toPlainString()
+                                + " 元，请在有效期内完成支付。",
+                        "/pages/orders/index",
+                        false,
+                        null,
+                        null
+                )
+        );
         return order;
     }
 

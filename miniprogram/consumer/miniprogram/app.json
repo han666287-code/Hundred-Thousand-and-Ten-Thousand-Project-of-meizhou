@@ -1,6 +1,14 @@
 {
   "pages": [
     "pages/bootstrap/index",
+    "pages/government/index",
+    "pages/messages/index",
+    "pages/automobile/index",
+    "pages/automobile-detail/index",
+    "pages/automobile-campaign/index",
+    "pages/tourism/index",
+    "pages/tourism-detail/index",
+    "pages/share/index",
     "pages/catalog/index",
     "pages/cart/index",
     "pages/orders/index",

@@ -1,0 +1,50 @@
+<view class="page">
+  <view class="page-head">
+    <view class="page-title">政务服务</view>
+    <view class="page-note">仅展示政务公开信息和外部平台入口</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="state">加载中...</view>
+
+  <view wx:if="{{error && !loading}}" class="state error-state">
+    <view class="error">{{error}}</view>
+    <button size="mini" bindtap="load">重试</button>
+  </view>
+
+  <view wx:if="{{!loading && !error && !columns.length}}" class="state">
+    暂未配置政务栏目
+  </view>
+
+  <view
+    wx:for="{{columns}}"
+    wx:key="columnNo"
+    class="column-card"
+    data-column-no="{{item.columnNo}}"
+    bindtap="onColumnTap"
+  >
+    <view class="column-head">
+      <view class="column-title">{{item.title}}</view>
+      <view class="type-tag {{item.accessType === 'EXTERNAL_REDIRECT' ? 'external' : ''}}">
+        {{item.typeLabel}}
+      </view>
+    </view>
+    <view wx:if="{{item.summary}}" class="summary">{{item.summary}}</view>
+    <view class="meta-grid">
+      <view class="meta-row">
+        <text class="meta-label">来源</text>
+        <text class="meta-value">{{item.sourceName}}</text>
+      </view>
+      <view class="meta-row">
+        <text class="meta-label">责任主体</text>
+        <text class="meta-value">{{item.responsibleSubject}}</text>
+      </view>
+    </view>
+    <view class="column-action">
+      {{item.accessType === 'EXTERNAL_REDIRECT' ? '查看外部入口 ›' : '查看公开信息 ›'}}
+    </view>
+  </view>
+
+  <view wx:if="{{columns.length}}" class="footer-note">
+    平台不提供在线办理，外部业务以来源平台规则为准
+  </view>
+</view>

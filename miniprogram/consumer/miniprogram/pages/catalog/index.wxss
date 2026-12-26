@@ -1,4 +1,34 @@
-.page { padding: 24rpx; }
-.item { padding: 24rpx 0; border-bottom: 1rpx solid #e4e7ed; }
-.name { font-weight: 600; margin-bottom: 8rpx; }
-.error { color: #f56c6c; }
+.page {
+  min-height: 100vh;
+  padding: 24rpx;
+  box-sizing: border-box;
+  background: #f5f7fa;
+}
+
+.item {
+  margin-bottom: 18rpx;
+  padding: 24rpx;
+  border: 1rpx solid #e4e7ed;
+  border-radius: 16rpx;
+  background: #ffffff;
+}
+
+.name {
+  margin-bottom: 8rpx;
+  color: #303133;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.meta {
+  color: #606266;
+  font-size: 25rpx;
+}
+
+.share-button {
+  margin: 16rpx 0 0;
+}
+
+.error {
+  color: #f56c6c;
+}

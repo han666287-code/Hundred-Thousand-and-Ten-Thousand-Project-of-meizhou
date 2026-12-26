@@ -51,6 +51,18 @@ Page({
   openCatalog() {
     wx.navigateTo({ url: '/pages/catalog/index' })
   },
+  openGovernment() {
+    wx.navigateTo({ url: '/pages/government/index' })
+  },
+  openAutomobile() {
+    wx.navigateTo({ url: '/pages/automobile/index' })
+  },
+  openTourism() {
+    wx.navigateTo({ url: '/pages/tourism/index' })
+  },
+  openMessages() {
+    wx.navigateTo({ url: '/pages/messages/index?villageId=1' })
+  },
   openCart() {
     wx.navigateTo({ url: '/pages/cart/index' })
   },

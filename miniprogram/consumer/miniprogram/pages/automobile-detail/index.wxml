@@ -1,0 +1,93 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="state">加载中...</view>
+  <view wx:if="{{error && !loading}}" class="state error-state">
+    <view class="error">{{error}}</view>
+    <button size="mini" bindtap="load">重试</button>
+  </view>
+
+  <template wx:if="{{model}}">
+    <swiper
+      wx:if="{{model.images.length}}"
+      class="gallery"
+      indicator-dots="{{model.images.length > 1}}"
+      circular
+    >
+      <swiper-item wx:for="{{model.images}}" wx:key="fileNo">
+        <image class="gallery-image" src="{{item.url}}" mode="aspectFill" />
+      </swiper-item>
+    </swiper>
+    <view wx:else class="gallery placeholder">广汽车型</view>
+
+    <view class="info-card">
+      <view class="brand">{{model.brandName}} · {{model.categoryCode}}</view>
+      <view class="model-name">{{model.modelName}}</view>
+      <view wx:if="{{model.summary}}" class="summary">{{model.summary}}</view>
+      <view wx:if="{{successMessage}}" class="success">{{successMessage}}</view>
+      <view class="actions">
+        <button class="primary-button" type="primary" bindtap="openConsultation">
+          购车咨询
+        </button>
+        <button bindtap="openTestDrive">试驾意向</button>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-title">参考价格与来源</view>
+      <view wx:if="{{!prices.length}}" class="muted">价格待发布</view>
+      <view wx:for="{{prices}}" wx:key="id" class="price-row">
+        <view>
+          <view class="price-type">{{item.typeLabel}}</view>
+          <view class="price-source">{{item.sourceName}}</view>
+        </view>
+        <view class="price-amount">¥{{item.amountText}}</view>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-title">车型介绍</view>
+      <view class="detail-text">{{description}}</view>
+    </view>
+
+    <view wx:if="{{model.colors.length}}" class="section">
+      <view class="section-title">可选颜色</view>
+      <view class="chip-row">
+        <view wx:for="{{model.colors}}" wx:key="id" class="chip">
+          {{item.colorName}}
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{model.versions.length}}" class="section">
+      <view class="section-title">版本</view>
+      <view class="chip-row">
+        <view wx:for="{{model.versions}}" wx:key="id" class="chip">
+          {{item.versionName}}{{item.versionYear ? ' · ' + item.versionYear : ''}}
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{showConsultation}}" class="form-panel">
+      <view class="form-title">购车咨询</view>
+      <input class="input" placeholder="姓名" value="{{contactName}}" bindinput="onContactNameInput" />
+      <input class="input" placeholder="手机号" type="number" maxlength="11" value="{{contactMobile}}" bindinput="onContactMobileInput" />
+      <textarea class="textarea" placeholder="咨询内容" maxlength="2000" value="{{consultationContent}}" bindinput="onConsultationInput" />
+      <view class="form-actions">
+        <button bindtap="closeConsultation">取消</button>
+        <button type="primary" loading="{{submitting}}" bindtap="submitConsultation">提交咨询</button>
+      </view>
+    </view>
+
+    <view wx:if="{{showTestDrive}}" class="form-panel">
+      <view class="form-title">试驾意向</view>
+      <input class="input" placeholder="姓名" value="{{contactName}}" bindinput="onContactNameInput" />
+      <input class="input" placeholder="手机号" type="number" maxlength="11" value="{{contactMobile}}" bindinput="onContactMobileInput" />
+      <input class="input" placeholder="意向时间段，如工作日下午" maxlength="200" value="{{preferredTimeSlot}}" bindinput="onTimeSlotInput" />
+      <textarea class="textarea" placeholder="备注（可选）" maxlength="500" value="{{testDriveNote}}" bindinput="onTestDriveNoteInput" />
+      <view class="form-note">意向提交后由工作人员联系确认时间和地点，不代表预约已确认。</view>
+      <view class="form-actions">
+        <button bindtap="closeTestDrive">取消</button>
+        <button type="primary" loading="{{submitting}}" bindtap="submitTestDrive">提交意向</button>
+      </view>
+    </view>
+  </template>
+</view>

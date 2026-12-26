@@ -1,0 +1,175 @@
+.page {
+  min-height: 100vh;
+  padding-bottom: 48rpx;
+  background: #f5f7fa;
+}
+
+.gallery {
+  width: 100%;
+  height: 430rpx;
+  background: #e9edf3;
+}
+
+.gallery-image {
+  width: 100%;
+  height: 100%;
+}
+
+.gallery.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #909399;
+  font-size: 32rpx;
+}
+
+.info-card,
+.section,
+.form-panel {
+  margin: 20rpx 24rpx 0;
+  padding: 24rpx;
+  border: 1rpx solid #e4e7ed;
+  border-radius: 16rpx;
+  background: #ffffff;
+}
+
+.brand {
+  color: #909399;
+  font-size: 24rpx;
+}
+
+.model-name {
+  margin-top: 8rpx;
+  color: #303133;
+  font-size: 38rpx;
+  font-weight: 600;
+}
+
+.summary,
+.detail-text {
+  margin-top: 12rpx;
+  color: #606266;
+  font-size: 27rpx;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.success {
+  margin-top: 16rpx;
+  padding: 16rpx;
+  border-radius: 12rpx;
+  background: #f0f9eb;
+  color: #529b2e;
+  font-size: 24rpx;
+  line-height: 1.55;
+}
+
+.actions,
+.form-actions {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 20rpx;
+}
+
+.actions button,
+.form-actions button {
+  flex: 1;
+  margin: 0;
+}
+
+.section-title,
+.form-title {
+  margin-bottom: 16rpx;
+  color: #303133;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #ebeef5;
+}
+
+.price-row:last-child {
+  border-bottom: 0;
+}
+
+.price-type {
+  color: #303133;
+  font-size: 27rpx;
+  font-weight: 500;
+}
+
+.price-source,
+.muted,
+.form-note {
+  margin-top: 4rpx;
+  color: #909399;
+  font-size: 23rpx;
+}
+
+.price-amount {
+  color: #c45656;
+  font-size: 29rpx;
+  font-weight: 600;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.chip {
+  padding: 10rpx 16rpx;
+  border: 1rpx solid #dcdfe6;
+  border-radius: 12rpx;
+  color: #606266;
+  font-size: 24rpx;
+}
+
+.form-panel {
+  display: grid;
+  gap: 14rpx;
+}
+
+.input,
+.textarea {
+  width: 100%;
+  padding: 18rpx;
+  border: 1rpx solid #dcdfe6;
+  border-radius: 12rpx;
+  box-sizing: border-box;
+  font-size: 26rpx;
+}
+
+.textarea {
+  min-height: 150rpx;
+}
+
+.form-note {
+  line-height: 1.55;
+}
+
+.state {
+  margin: 24rpx;
+  padding: 72rpx 24rpx;
+  border-radius: 16rpx;
+  background: #ffffff;
+  color: #909399;
+  text-align: center;
+}
+
+.error-state {
+  display: grid;
+  gap: 20rpx;
+}
+
+.error {
+  color: #f56c6c;
+}

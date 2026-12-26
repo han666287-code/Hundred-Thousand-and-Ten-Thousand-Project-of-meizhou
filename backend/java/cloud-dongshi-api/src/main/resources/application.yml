@@ -73,6 +73,9 @@ app:
     secret-key: ${OBJECT_STORAGE_SECRET_KEY:}
     bucket: ${OBJECT_STORAGE_BUCKET:cloud-dongshi}
     region: ${OBJECT_STORAGE_REGION:us-east-1}
+  notification:
+    provider: ${NOTIFICATION_PROVIDER:disabled}
+    subscription-max-attempts: ${NOTIFICATION_SUBSCRIPTION_MAX_ATTEMPTS:3}
   security:
     phone:
       encryption-key-base64: ${PHONE_ENCRYPTION_KEY_BASE64}

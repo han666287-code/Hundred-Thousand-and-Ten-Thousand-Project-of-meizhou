@@ -1,0 +1,33 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="state">加载中...</view>
+  <view wx:if="{{error && !loading}}" class="state error-state">
+    <view class="error">{{error}}</view>
+    <button size="mini" bindtap="load">重试</button>
+  </view>
+
+  <template wx:if="{{campaign}}">
+    <view class="campaign-card">
+      <view class="campaign-title">{{campaign.title}}</view>
+      <view wx:if="{{campaign.summary}}" class="summary">{{campaign.summary}}</view>
+      <view class="meta">关联车型：{{campaign.modelName || '通用活动'}}</view>
+      <view class="meta">规则版本：v{{campaign.currentVersionNo}}</view>
+      <view class="rule">{{ruleText}}</view>
+      <view class="notice">
+        报名提交仅代表 SUBMITTED 事实，不代表资格通过、积分发放、名额占用或预约确认。
+      </view>
+    </view>
+
+    <view wx:if="{{campaign.registrationEnabled}}" class="form-card">
+      <view class="form-title">活动报名</view>
+      <view wx:if="{{successMessage}}" class="success">{{successMessage}}</view>
+      <input class="input" placeholder="姓名" value="{{contactName}}" bindinput="onContactNameInput" />
+      <input class="input" placeholder="手机号" type="number" maxlength="11" value="{{contactMobile}}" bindinput="onContactMobileInput" />
+      <textarea class="textarea" placeholder="备注（可选）" maxlength="500" value="{{note}}" bindinput="onNoteInput" />
+      <button type="primary" loading="{{submitting}}" bindtap="submit">提交报名</button>
+    </view>
+
+    <view wx:else class="state">
+      当前活动仅展示，未开放报名
+    </view>
+  </template>
+</view>

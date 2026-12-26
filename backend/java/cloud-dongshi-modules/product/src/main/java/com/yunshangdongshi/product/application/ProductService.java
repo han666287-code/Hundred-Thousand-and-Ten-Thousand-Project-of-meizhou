@@ -58,6 +58,14 @@ public class ProductService {
         return product;
     }
 
+    public ProductRecord getPublicShareTarget(long productId) {
+        ProductRecord product = getForOrder(productId);
+        if (!"ON_SALE".equals(product.getStatus())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return product;
+    }
+
     @Transactional
     public ProductRecord create(long userId, ProductRecord input) {
         permissionService.requireAccess(userId, "product:manage", null, input.getVillageId(), null);

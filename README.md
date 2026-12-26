@@ -1,10 +1,11 @@
 # 云上东石 V1.0
 
-云上东石采用“前后端分离 + Java 模块化单体 + 独立 Python AI 服务”。当前处于 P4 多村运营、财务、佣金及教师虚拟币阶段：
+云上东石采用“前后端分离 + Java 模块化单体 + 独立 Python AI 服务”。当前 P5 当前交付范围已完成，下一阶段为 P6：
 
 - P1、P2、P3 已完成。
 - P4 阶段已完成验收（`TASK-P4-001` 至 `TASK-P4-011`）。
-- P5、P6、P7 尚未开始。
+- P5 当前交付范围已完成并通过阶段验收：车型/线索/活动导出、文旅内容、政务栏目页面、站内消息/公告/未读/订阅失败重试、商品分享/访问/订单归因、版本化只读统计投影及管理端/小程序页面已完成；`TASK-P5-004` 积分和 `TASK-P5-006` 外部采集按用户要求暂留空，相关 GAP 未关闭。
+- P6、P7 尚未开始。
 - 当前不具备生产上线条件。
 
 跨对话开发请先读取 [AGENTS.md](AGENTS.md)、[HANDOFF.md](HANDOFF.md) 和 [DOCUMENT_INDEX.md](DOCUMENT_INDEX.md)。
@@ -17,8 +18,8 @@
 | `miniprogram/consumer` | 微信原生小程序 + TypeScript + WXML + WXSS |
 | `backend/java` | Java 25 + Spring Boot 4.2.1 + MyBatis-Plus 3.5.19 + Spring Security，模块化单体 API 与 Worker |
 | `services/ai-service` | Python 3.13 + FastAPI + Pydantic 2，当前仅健康骨架 |
-| `database/migrations` | MySQL 8.4 + Flyway，当前迁移至 V31 |
-| `docs/api` | OpenAPI 契约，当前版本 `0.30.0` |
+| `database/migrations` | MySQL 8.4 + Flyway，当前迁移至 V39 |
+| `docs/api` | OpenAPI 契约，当前版本 `0.38.0` |
 | `docs/development` | 技术、架构、数据库、模块、阶段、任务、GAP 和验收文档 |
 
 ## 当前文档
@@ -31,6 +32,7 @@
 - 正式总体架构：[系统总体架构.md](docs/development/系统总体架构.md)
 - 正式数据库设计：[数据库设计文档.md](docs/development/数据库设计文档.md)
 - 阶段与任务：[开发阶段规划.md](docs/development/开发阶段规划.md)、[开发任务清单.md](docs/development/开发任务清单.md)
+- 当前回归：[P0-P5 测试报告](docs/测试p0-p5已完成部分测试报告.md)
 
 ## 基础验证
 

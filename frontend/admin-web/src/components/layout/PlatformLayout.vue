@@ -27,6 +27,48 @@ const session = useSessionStore()
       配置边界
     </el-menu-item>
     <el-menu-item
+      v-if="hasPermission(session.permissions, 'government:read')"
+      index="/platform/government-columns"
+    >
+      政务栏目
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'automobile:read')"
+      index="/platform/automobile"
+    >
+      广汽业务监督
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'tourism:read')"
+      index="/platform/tourism-content"
+    >
+      文旅内容监督
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'tourism:read')"
+      index="/platform/tourism-collection-boundary"
+    >
+      文旅采集（未开放）
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'analytics:read')"
+      index="/platform/analytics"
+    >
+      统计与口径
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'share:read')"
+      index="/platform/shares"
+    >
+      分享与归因
+    </el-menu-item>
+    <el-menu-item
+      v-if="hasPermission(session.permissions, 'announcement:read')"
+      index="/platform/announcements"
+    >
+      消息与公告
+    </el-menu-item>
+    <el-menu-item
       v-if="hasAnyPermission(session.permissions, [
         'teacher:wallet:read',
         'teacher:wallet:report:read',

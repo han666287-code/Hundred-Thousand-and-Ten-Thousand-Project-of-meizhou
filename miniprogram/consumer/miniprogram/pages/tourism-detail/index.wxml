@@ -1,0 +1,31 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="state">加载中...</view>
+  <view wx:if="{{error && !loading}}" class="state error-state">
+    <view class="error">{{error}}</view>
+    <button size="mini" bindtap="load">重试</button>
+  </view>
+
+  <template wx:if="{{content}}">
+    <image
+      wx:if="{{content.coverImageUrl}}"
+      class="cover"
+      src="{{content.coverImageUrl}}"
+      mode="aspectFill"
+    />
+    <view class="article">
+      <view class="eyebrow">{{content.categoryName}} · {{scopeText}}</view>
+      <view class="title">{{content.title}}</view>
+      <view wx:if="{{content.summary}}" class="summary">{{content.summary}}</view>
+      <view class="meta-grid">
+        <view>来源：{{content.sourceName}}</view>
+        <view wx:if="{{content.sourceReference}}">来源引用：{{content.sourceReference}}</view>
+        <view>有效期：{{validityText}}</view>
+        <view>版本：v{{content.revisionNo}}</view>
+      </view>
+      <view class="body">{{content.bodyText}}</view>
+      <view class="notice">
+        内容仅供浏览参考，公开可访问不代表允许任意复制、转载或批量抓取。
+      </view>
+    </view>
+  </template>
+</view>

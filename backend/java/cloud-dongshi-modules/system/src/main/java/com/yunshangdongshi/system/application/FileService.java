@@ -201,6 +201,22 @@ public class FileService {
         return storage.createDownloadUrl(metadata.getObjectKey(), Duration.ofMinutes(5));
     }
 
+    public URI getPublicImageUrl(String fileNo) {
+        FileMetadataRecord metadata = mapper.selectMetadata(fileNo);
+        if (metadata == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (!"ACTIVE".equals(metadata.getStatus())
+                || !"CLEAN".equals(metadata.getScanStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "文件处于隔离状态");
+        }
+        String mimeType = metadata.getMimeType();
+        if (mimeType == null || !mimeType.startsWith("image/")) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "公开文件必须为图片");
+        }
+        return storage.createDownloadUrl(metadata.getObjectKey(), Duration.ofMinutes(5));
+    }
+
     private void validateExpectedFile(String originalName, String mime, Long size) {
         if (originalName == null || originalName.isBlank() || originalName.contains("..")) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "文件名不合法");

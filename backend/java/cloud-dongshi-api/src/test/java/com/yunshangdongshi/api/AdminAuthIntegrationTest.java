@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -159,6 +160,47 @@ class AdminAuthIntegrationTest {
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON_400"));
+    }
+
+    @Test
+    void unknownRouteReturnsNotFoundInsteadOfInternalServerError() throws Exception {
+        String loginBody = mockMvc.perform(post("/api/v1/auth/admin/login")
+                        .contentType("application/json")
+                        .content("""
+                                {"username":"admin","password":"StrongPass123!"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String accessToken = JsonPath.read(loginBody, "$.data.accessToken");
+
+        mockMvc.perform(get("/api/v1/auth/admin/not-registered")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COMMON_404"));
+    }
+
+    @Test
+    void protocolErrorsDoNotFallThroughToInternalServerError() throws Exception {
+        String loginBody = mockMvc.perform(post("/api/v1/auth/admin/login")
+                        .contentType("application/json")
+                        .content("""
+                                {"username":"admin","password":"StrongPass123!"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String accessToken = JsonPath.read(loginBody, "$.data.accessToken");
+
+        mockMvc.perform(post("/api/v1/admin/teacher-wallet-issues/preview")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400"));
+
+        mockMvc.perform(delete("/api/v1/admin/products")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("COMMON_405"));
     }
 
     private Long insertUser() {

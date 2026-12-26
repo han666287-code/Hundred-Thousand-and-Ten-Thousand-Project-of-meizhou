@@ -3,6 +3,10 @@
   <view class="subtitle">消费者小程序</view>
 
   <view class="actions">
+    <button class="primary-button" type="primary" bindtap="openMessages">进入消息中心</button>
+    <button class="primary-button" type="primary" bindtap="openGovernment">进入政务服务</button>
+    <button class="primary-button" type="primary" bindtap="openAutomobile">广汽汽车</button>
+    <button class="primary-button" type="primary" bindtap="openTourism">平远文旅</button>
     <button class="primary-button" type="primary" bindtap="openCatalog">进入商城</button>
     <button bindtap="openCart">查看购物车</button>
     <button bindtap="openOrders">查看订单</button>

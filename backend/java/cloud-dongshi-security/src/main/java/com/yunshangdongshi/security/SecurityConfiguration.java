@@ -24,6 +24,12 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/api/v1/system/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/products/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/automobile/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tourism/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/government/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/announcements/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/shares/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/shares/*/visits").permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/admin/login",
                                 "/api/v1/auth/admin/refresh",

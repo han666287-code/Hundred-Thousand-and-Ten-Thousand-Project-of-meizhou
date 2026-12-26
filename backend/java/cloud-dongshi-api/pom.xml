@@ -98,6 +98,16 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-automobile</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.yunshangdongshi</groupId>
+            <artifactId>cloud-dongshi-tourism</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
