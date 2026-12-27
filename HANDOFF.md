@@ -8,8 +8,8 @@
 | 项目目录 | `D:\云上东石` |
 | 项目目标 | 建设农产品交易、村级运营、教师虚拟币、财务佣金、广汽、文旅、AI 和运营管理一体化平台 |
 | 总体架构 | 前后端分离 + Java 模块化单体 + 独立 Python AI 服务 |
-| 当前分支 | `p4已完成` |
-| 当前提交 | `b512863 feat: complete P4 operations and finance delivery` |
+| 当前分支 | `p5已完成` |
+| 当前提交 | `852f8aa feat: complete P5 delivery and regression fixes` |
 | 当前阶段 | P5 当前交付范围已完成；P6 待用户明确指示后开始 |
 | P5 状态 | `DONE`（按用户确认的当前交付范围）：`TASK-P5-001` 至 `TASK-P5-003`、`TASK-P5-005`、`TASK-P5-007` 至 `TASK-P5-012` 当前范围完成；`P5-004`、`P5-006` 暂留空且仍为 `BLOCKED`，`GAP-013/017` 未关闭 |
 | 下一任务 | P5 当前范围阶段验收完成；P6 为下一规划阶段但尚未开始，等待用户明确指示 |
@@ -43,6 +43,7 @@
 - P3 验收：`docs/development/P3安全与一致性修复说明.md`
 - P4 当前验收：`docs/development/P4开发与验收说明.md`
 - P5 当前验收：`docs/development/P5开发与验收说明.md`
+- P0-P5 回归：`docs/测试p0-p5已完成部分测试报告.md`
 
 ## 3. 已确认的核心决策
 
@@ -143,7 +144,7 @@ P5-009 已完成内容：
 - PRD 只确认商品详情分享入口，当前目标解析只开放 `PRODUCT`；商品模块通过 `ShareTargetResolver` 公开端口校验当前公开商品，草稿、下架和不存在商品不能分享或访问。
 - 登录用户可创建并停用本人分享码；公开解析和访问追加支持匿名/登录。访问只追加事实，不计成交；来源文本原样记录，不预设未确认渠道枚举。
 - 订单创建显式携带 `shareCode` 时，只在真实订单事务内写入归因；无效、停用、跨村或目标商品不在订单中会整体回滚订单与库存预留，幂等重放不重复归因或改写来源。
-- 管理查询 `GET /api/v1/admin/shares` 与详情按 `share:read` + 村庄 Data Scope 过滤；村级跨村详情/过滤 403，平台可查看全部。分享页面/导出仍归后续任务。
+- 管理查询 `GET /api/v1/admin/shares` 与详情按 `share:read` + 村庄 Data Scope 过滤；村级跨村详情/过滤 403，平台可查看全部。管理端分享页已在 P5-011 完成；当前不提供分享导出。
 - 不开发多级分销、奖励、自动佣金、设备长期跟踪或未确认归因窗口；完整 MySQL/S3 回归为 23 套件、118 项、0 失败、0 跳过（API 108），OpenAPI `0.37.0`（191 路径、224 操作、349 schema）。
 
 P5-010 已完成内容：
@@ -187,14 +188,15 @@ P4 已完成内容：
 
 ### 5.1 Git
 
-- 当前分支：`p4已完成`
-- 当前 HEAD：`b512863`
+- 当前分支：`p5已完成`
+- 当前 HEAD：`852f8aa feat: complete P5 delivery and regression fixes`
 - 远程：`https://github.com/han666287-code/Hundred-Thousand-and-Ten-Thousand-Project-of-meizhou.git`
-- 跟踪：`origin/p4已完成`
-- 当前分支与 `origin/p4已完成` 同步。
+- 跟踪：`origin/p5已完成`
+- 当前分支与 `origin/p5已完成` 同步，P5 交付提交已经推送。
 - 暂存区：无修改。
-- 工作区存在用户的既有未提交修改：`project.config.json`。
-- 当前未提交修改：`TASK-P5-001` 至 `TASK-P5-003`、`TASK-P5-005`、`TASK-P5-007` 至 `TASK-P5-012` 的 `automobile`/`tourism`/`system`/`product`/`order`/`common`/`api` 改动、V32-V39 迁移、OpenAPI `0.38.0`、各阶段集成与回归测试、管理端 P5 页面与边界页、小程序广汽/文旅/分享/消息/政务页面，以及 P5 收口与 P0-P5 测试报告。
+- 用户本机未提交配置：`project.config.json`。
+- 本轮跨对话交接文档持久化：`AGENTS.md`、`HANDOFF.md`、`DOCUMENT_INDEX.md`、`PROJECT_OVERVIEW.md`、`DEVELOPMENT_PROGRESS.md`、`REQUIREMENT_GAPS.md`、`TECHNICAL_DECISIONS.md`、`docs/测试p0-p5已完成部分测试报告.md`、`docs/development/技术栈.md`、`docs/development/P5开发与验收说明.md`、`docs/development/系统总体架构.md`、`docs/development/开发启动文档.md`、`docs/development/前端架构设计.md`、`docs/development/后端架构设计.md`、`docs/development/数据库设计文档.md`、`frontend/admin-web/README.md`、`backend/java/README.md`、`database/migrations/README.md`、`miniprogram/consumer/README.md`、`services/ai-service/README.md`。
+- P5 代码、V32-V39 迁移、OpenAPI `0.38.0`、测试、页面和验收报告均已包含在 `852f8aa` 提交中，不再属于未提交修改。
 - `project.config.json` 包含本机小程序 AppID 和格式化改动，必须保持未暂存、未提交、未覆盖、未回退。
 - `main` 在本次审计时存在本地领先和落后远端的状态，未获用户授权不得合并、重置或强推。
 
@@ -206,27 +208,30 @@ P4 已完成内容：
 - 17 个实际子模块：identity、organization、village、system、audit、task、product、inventory、order、payment、aftersale、logistics、review、teacher-wallet、finance、automobile、tourism。
 - 规划但尚未存在的 Java 模块：points、ai。
 - Flyway：V1-V39。
+- 数据库：V1-V39 共创建 109 张表；points、ai、授权采集和通用发件箱表尚未创建。
 - OpenAPI：`0.38.0`，195 个路径，228 个操作，360 个 schema。
-- 管理端：已有基础页面、P4 财务/虚拟币/对账/经营看板、配置边界页、P5-007 政务栏目配置页、P5-008 三工作台公告/平台投递页，以及 P5-011 广汽/文旅/统计/分享页面和 `GAP-013/017` 边界页；积分与外部采集仍无业务页。
-- 小程序：已有启动/首页入口、消息中心、政务服务、广汽车型/详情/活动、文旅列表/详情、商品分享、商品、购物车、订单、物流和售后页面。
+- Java 源码：391 个主代码文件、24 个测试文件、67 个 Controller；测试报告为 24 套件 122 项。
+- 管理端：51 个 Vue 页面/组件文件；当前实际模块为 analytics、automobile、finance、government、messages、reconciliation、shares、system、teacher-wallet、tourism、village-operations；积分与外部采集仍无业务页。
+- 小程序：当前登记 14 个页面，包括启动/首页入口、消息中心、政务服务、广汽车型/详情/活动、文旅列表/详情、分享、商品、购物车、订单、物流和售后。
 - Python AI：当前只有健康接口和 1 项测试。
 - `deploy/`：尚无 Docker Compose 生产部署文件。
 
 ### 5.3 当前运行观测
 
-本次 P5-012 阶段验收与 P0-P5 回归完成时（2026-12-26 22:04，UTC+08:00）：
+本次跨对话交接审计与环境启动时（2026-12-27 16:41，UTC+08:00）：
 
-- Java 新 jar 已启动，PID `33496`，`http://127.0.0.1:8080/api/v1/system/health` 返回 `UP`。
-- 管理端 Vite 仍监听 `http://127.0.0.1:5173`；82 次桌面/移动浏览器巡检通过，无残留浏览器会话。
-- Docker 中 MySQL `13306`、Redis `6379` 和 S3Mock `9090` 处于运行状态。
-- 预览库 `cloud_dongshi` 已升级到 V39；本轮临时 QA 账号、密码、会话、角色、Data Scope、负责人授权和测试库均已清理，追加审计保留。
-- 这些进程在后续对话中可能已停止，新对话必须重新检查，不得假设仍然在线。
+- Java 后端 PID `16452`，`http://127.0.0.1:8080/api/v1/system/health` 返回 `UP`。
+- 管理端 Vite 监听 `http://127.0.0.1:5173`，HTTP `200`。
+- Python AI 骨架服务 PID `20788`，`http://127.0.0.1:8000/internal/v1/health` 返回 `UP`；业务 AI 尚未实现。
+- Docker 中 MySQL `13306`、Redis `6379` 和 S3Mock `9090` 处于运行状态；预览库 `cloud_dongshi` 为 Flyway V39。
+- 本轮文档审计未修改数据库、验证数据或业务代码。进程 PID 在后续对话中可能变化，新对话必须重新检查。
 
 ## 6. 最近开发成果与测试
 
-最近 8 个提交完成了 P4-001 至 P4-008；`b512863` 已提交并推送 P4-009 至 P4-011 与售后修复；本轮 P5-001 至 P5-003、P5-005、P5-007 至 P5-012 当前范围交付为未提交修改：
+最近 8 个提交完成了 P4-001 至 P4-008；`b512863` 提交了 P4-009 至 P4-011 与售后修复；`852f8aa` 已提交并推送 P5-001 至 P5-003、P5-005、P5-007 至 P5-012 当前范围交付和 P0-P5 回归修复：
 
 ```text
+852f8aa feat: complete P5 delivery and regression fixes
 b512863 feat: complete P4 operations and finance delivery
 3ad6fa7 feat: add leased async task worker and scheduling
 ```
@@ -257,11 +262,11 @@ b512863 feat: complete P4 operations and finance delivery
 6. 性能、容量、备份恢复和安全测评目标受 `GAP-019`。
 7. 正式财务口径、隐私保留和品牌发布材料受 `GAP-021/023/024`。
 8. 管理端生产构建保留 Element Plus 供应商块体积警告；已修正 Vue/Element Plus 分块优先级以消除循环依赖，未提高告警阈值。
-9. PRD 主文件位于项目外桌面目录，未纳入 Git；新环境无法访问时应标记为“外部基线未现场校验”。
-10. `AGENTS.md` 的阶段状态文字以及 `开发启动文档.md`、`系统总体架构.md`、`技术栈.md` 的历史时点段落，按 `DEVELOPMENT_PROGRESS.md` 和 `DOCUMENT_INDEX.md` 的时效说明读取；本轮未修改规则文件。
+9. PRD 主文件位于项目外桌面目录，未纳入 Git；2026-12-27 本机审计确认文件存在且可读取（90,049 字节，1,250 个非空段落），新环境无法访问时仍应标记为“外部基线未现场校验”。
+10. `开发启动文档.md` 和 `系统总体架构.md` 保留 P1 前历史起点说明，正文已明确标注“历史起点/不代表当前仓库”；当前状态以 `HANDOFF.md`、`DEVELOPMENT_PROGRESS.md` 和实时 Git 为准。
 11. 历史运行检查保留 MySQL 整数显示宽度和 H2/Flyway 版本提示，当前测试通过，但升级时必须复核。
 12. `backend/java/com/yunshangdongshi/infrastructure/idempotency` 是未跟踪的空目录，不含代码，不影响构建；本次未删除。
-13. OpenAPI 仍缺少恢复审计发现的 23 个既有认证、用户、文件、审计类操作，应在 `TASK-P7-001` 前补齐。
+13. OpenAPI 仍缺少恢复审计发现的 23 个既有认证、用户、文件、审计类操作，并含 1 个未被引用的空占位 schema `InventoryInventoryListResponsePlaceholder`；应在 `TASK-P7-001` 前核对并清理，当前未改动契约文件。
 14. `GAP-016` 未关闭：真实广汽车型资料、自动分配、未跟进阈值、试驾时段、活动资格/名额/积分规则和正式指标口径未提供；当前提供通用车型目录、人工线索流程、版本化规则 JSON、事实统计和通用管理端/小程序页面，不硬编码销售或资格规则。
 15. `GAP-017` 未关闭：文旅采集来源/许可、去重阈值、复核周期、活动、具体政务栏目清单及外部平台域名/对接方式未确认；V35 仅实现人工文旅内容流转，V36 只提供空表配置、公开信息和外部入口提示，P5-011 只增加明确未开放边界页；P5-008 已具备站内消息能力，但村庄文旅发布后“通知学校”的接收角色/名单仍需业务确认；小程序外部入口当前复制链接。
 16. `GAP-015` 未关闭：微信订阅消息真实模板、业务域名、凭据和供应商准入未确认；当前 provider 默认 `disabled`，`sandbox` 仅测试且 `productionEnabled=false`，站内消息历史与外部送达结果独立。
@@ -319,8 +324,8 @@ b512863 feat: complete P4 operations and finance delivery
 
 ## 10. 更新时间
 
-最后更新时间：2026-12-26 22:04（UTC+08:00）。
+最后更新时间：2026-12-27 16:41（UTC+08:00）。
 
-交接基线提交：`b512863`。
+交接基线提交：`852f8aa`，分支 `p5已完成`。
 
 下一次必须更新时间：用户确认进入 P6、Git 分支或工作区发生重要变化、发现新 GAP、完成新的阶段验收或准备提交/推送时。

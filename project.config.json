@@ -1,5 +1,5 @@
 {
-  "appid": "touristappid",
+  "appid": "wx814af6228ce27f5e",
   "compileType": "miniprogram",
   "libVersion": "trial",
   "miniprogramRoot": "miniprogram/consumer/miniprogram/",
@@ -17,7 +17,9 @@
       "disablePlugins": [],
       "outputPath": ""
     },
-    "useCompilerPlugins": ["typescript"],
+    "useCompilerPlugins": [
+      "typescript"
+    ],
     "compileWorklet": false,
     "uglifyFileName": false,
     "uploadWithSourceMap": true,
